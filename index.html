@@ -1411,7 +1411,7 @@ function invNote(inv){
   return [inv.store,first].filter(Boolean).join('・')||`發票 ${inv.no}`;
 }
 function b64utf8(s){try{return new TextDecoder().decode(Uint8Array.from(atob(s),c=>c.charCodeAt(0)))}catch(e){return ''}}
-const cleanName=s=>/[\u0000-\u001f\uFFFD]/.test(s||'')?'':(s||'').trim();
+const cleanName=s=>/[\u0000-\u001f\uFFFD]/.test(s||'')?'':(s||'').trim().replace(/\s{2,}/g,' ');
 function parseInvItems(arr,enc){
   const out=[];for(let i=0;i+2<arr.length+2&&arr[i]!=null;i+=3){let n=arr[i]||'';if(enc==='2')n=b64utf8(n);n=cleanName(n);if(n||arr[i+2])out.push({name:n,qty:+arr[i+1]||1,price:+arr[i+2]||0})}
   return out.filter(x=>x.name||x.price);
@@ -1421,8 +1421,11 @@ function parseInvQR(text){
   if(!m)return null;
   const mo=+m[3],da=+m[4];if(mo<1||mo>12||da<1||da>31)return null;
   const total=parseInt(m[7],16);if(!(total>=0))return null;
-  const rest=s.slice(77).split(':'),enc=rest[4]||'';
-  return {no:m[1],date:`${+m[2]+1911}-${m[3]}-${m[4]}`,rand:m[5],total,buyer:m[8]==='00000000'?'':m[8],seller:m[9],enc,totalItems:+rest[3]||0,items:parseInvItems(rest.slice(5),enc)};
+  /* 77 碼之後：:自用區:品目筆數:總筆數:編碼:品名:數量:單價… 有些店家（例如全家）編碼參數後面少一個冒號，品名會黏在編碼後面 */
+  const rest=s.slice(77).replace(/^:/,'').split(':');
+  let enc=(rest[3]||'').trim(),arr=rest.slice(4);
+  if(enc.length>1&&/^[012]/.test(enc)){arr=[enc.slice(1),...arr];enc=enc[0]}
+  return {no:m[1],date:`${+m[2]+1911}-${m[3]}-${m[4]}`,rand:m[5],total,buyer:m[8]==='00000000'?'':m[8],seller:m[9],enc,totalItems:Math.max(+rest[1]||0,+rest[2]||0),items:parseInvItems(arr,enc)};
 }
 function invTx(inv,acc,cat){
   return {id:uid(),ts:Date.now(),type:'out',amount:inv.total,accountId:acc,toAccountId:'',category:cat||guessCat(inv),projectId:'',date:inv.date,note:invNote(inv),
@@ -1465,7 +1468,19 @@ async function startCam(){
 }
 function stopScan(){clearTimeout(scan.timer);if(scan.stream){scan.stream.getTracks().forEach(t=>t.stop());scan.stream=null}}
 function gotQR(text){
-  if(String(text).startsWith('**')){scan.right=String(text).slice(2);return}
+  if(String(text).startsWith('**')){
+    scan.right=String(text).slice(2).replace(/^:/,'').trim();
+    /* 右邊的 QR Code 比左邊晚掃到：把品項補進剛剛記的那筆 */
+    const L=scan.last;
+    if(L&&L.inv.items.length<L.inv.totalItems&&Date.now()-L.at<20000){
+      L.inv.items=L.inv.items.concat(parseInvItems(scan.right.split(':'),L.inv.enc));scan.right='';
+      const t=db.txs.find(x=>x.id===L.txId);
+      if(t&&t.note===L.note){t.note=invNote(L.inv);t.inv.items=L.inv.items.map(x=>x.name).filter(Boolean).slice(0,20);if(t.inv.seller&&!db.invCat[t.inv.seller])t.category=guessCat(L.inv);save();render();L.note=t.note}
+      else if(draft&&draft.inv&&draft.inv.no===L.inv.no){syncTx();if(draft.note===L.note)draft.note=invNote(L.inv);draft.inv.items=L.inv.items.map(x=>x.name).filter(Boolean).slice(0,20);drawTx()}
+      L.inv.items.length>=L.inv.totalItems&&(scan.last=null);
+    }
+    return;
+  }
   const inv=parseInvQR(text);if(!inv||scan.seen.has(inv.no))return;
   scan.seen.add(inv.no);if(scan.right&&inv.items.length<inv.totalItems)inv.items=inv.items.concat(parseInvItems(scan.right.split(':'),inv.enc));scan.right='';
   try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}
@@ -1474,8 +1489,8 @@ function gotQR(text){
 async function takeInvoice(inv){
   const d=invDup(inv.no),log=$('#sclog');
   if(d){scanLog(`<span class="nm">${inv.no} 已經記過了<small>${d.date}・${money(d.amount)}</small></span>`);return}
-  if(!invAuto()||!$('#sclog')){stopScan();openTx();Object.assign(draft,{type:'out',amount:inv.total,date:inv.date,note:invNote(inv),category:guessCat(inv),accountId:invAcct(),inv:{no:inv.no,seller:inv.seller,store:inv.store||'',rand:inv.rand,items:(inv.items||[]).map(x=>x.name).filter(Boolean).slice(0,20)}});drawTx();return}
-  const t=invTx(inv,invAcct());db.txs.push(t);save();render();
+  if(!invAuto()||!$('#sclog')){scan.last={inv,txId:null,note:invNote(inv),at:Date.now()};if(invAuto()===false&&scan.stream){}stopScan();openTx();Object.assign(draft,{type:'out',amount:inv.total,date:inv.date,note:invNote(inv),category:guessCat(inv),accountId:invAcct(),inv:{no:inv.no,seller:inv.seller,store:inv.store||'',rand:inv.rand,items:(inv.items||[]).map(x=>x.name).filter(Boolean).slice(0,20)}});drawTx();return}
+  const t=invTx(inv,invAcct());db.txs.push(t);save();render();scan.last={inv,txId:t.id,note:t.note,at:Date.now()};
   scanLog(`<span class="nm">${esc(t.note)}<small>${md(t.date)}・${esc(t.category)}・${esc(acctName(t.accountId))}</small></span><span class="num c-out">${money(t.amount)}</span><button class="x" onclick="stopScan();openTx('${t.id}')">修改</button>`);
   $('#scmsg').innerHTML=`✓ 已入帳 ${money(t.amount)}，可以接著掃下一張`;
 }
@@ -1484,7 +1499,7 @@ $('#invImg').onchange=async e=>{
   const f=e.target.files[0];if(!f)return;
   const img=new Image(),url=URL.createObjectURL(f);img.src=url;
   try{await img.decode();const codes=await qrFrom(img);URL.revokeObjectURL(url);
-    const L=codes.map(parseInvQR).find(Boolean);codes.filter(c=>String(c).startsWith('**')).forEach(c=>scan.right=String(c).slice(2));
+    const L=codes.map(parseInvQR).find(Boolean);codes.filter(c=>String(c).startsWith('**')).forEach(c=>scan.right=String(c).slice(2).replace(/^:/,'').trim());
     if(!L)return toast('照片裡找不到發票左邊的 QR Code，靠近一點、對焦清楚再試');
     if(!$('#sclog'))openScan();scan.seen.add(L.no);if(scan.right)L.items=L.items.concat(parseInvItems(scan.right.split(':'),L.enc));scan.right='';takeInvoice(L);
   }catch(err){toast('讀不到這張照片')}
@@ -1985,7 +2000,7 @@ function drawTx(){
   $('#sheet').innerHTML=`<div class="grip"></div>
     ${d.instId?`<div class="banner"><span>分期第 ${d.instNo}/${d.instN} 期${plan?'・'+esc(plan.title):''}</span><button class="link" onclick="openPlan('${d.instId}')">管理分期 ›</button></div>`:''}
     ${d.recId?`<div class="banner"><span>由週期性付款自動記錄</span></div>`:''}
-    ${d.inv?`<div class="banner"><span>發票 ${esc(d.inv.no)}${d.inv.store?'・'+esc(d.inv.store):d.inv.seller?'・統編 '+esc(d.inv.seller):''}</span></div>`:!editing?`<div style="text-align:right;margin:-4px 0 6px"><button class="link" onclick="openPaste()">📋 貼通知</button>　<button class="link" onclick="openScan()">📷 掃發票</button></div>`:''}
+    ${d.inv?`<div class="banner" style="display:block"><span>發票 ${esc(d.inv.no)}${d.inv.store?'・'+esc(d.inv.store):d.inv.seller?'・統編 '+esc(d.inv.seller):''}</span>${(d.inv.items||[]).length?`<div style="margin-top:4px;color:var(--dim)">品項：${d.inv.items.map(esc).join('、')}</div>`:''}</div>`:!editing?`<div style="text-align:right;margin:-4px 0 6px"><button class="link" onclick="openPaste()">📋 貼通知</button>　<button class="link" onclick="openScan()">📷 掃發票</button></div>`:''}
     <div class="seg">${['out','in','move'].map(k=>`<button data-t="${k}" class="${d.type===k?'on':''}" ${d.instId?'disabled':''} onclick="syncTx();setType('${k}')">${{out:'支出',in:'收入',move:'轉帳'}[k]}</button>`).join('')}</div>
     <div class="amount-in"><span>$</span><input id="amt" class="num" type="number" inputmode="decimal" enterkeyhint="done" placeholder="0" value="${d.amount}" onkeydown="if(event.key==='Enter'){event.preventDefault();saveTx()}"></div>
     <p class="hint">${d.inst?`總金額，將分 ${d.pN||'?'} 期、每月同一天入帳`:'&nbsp;'}</p>
