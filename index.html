@@ -2966,8 +2966,12 @@ function fixedCosts(ym){
       for(let k=-2;k<=1;k++){
         const cy=cycle(c,y,m+k);if(!cy.due||!cy.due.startsWith(ym))continue;
         const st=db.stmts[skey(c,cy.end)]||{},bank=st.bank!=null&&st.bank!==''?+st.bank:null;
-        const amt=Math.round(bank??payable(c,cy.start,cy.end).total);
-        if(amt>0)cardItems.push({name:c.name,amount:amt,due:cy.due,closed:cy.end<today()});
+        const full=Math.round(bank??payable(c,cy.start,cy.end).total);
+        /* 這個月以前就繳掉的部分（上一期繳款日之後、這個月 1 號之前的繳款）不用再從這個月的錢扣；這個月才繳的照算 */
+        const prevDue=(cycle(c,y,m+k-1).due)||'0000-00-00';
+        const pre=db.txs.filter(t=>t.type==='move'&&t.toAccountId===c.id&&t.date>prevDue&&t.date<a).reduce((s,t)=>s+t.amount,0);
+        const amt=Math.max(0,full-Math.round(pre));
+        if(full>0)cardItems.push({name:c.name,amount:amt,full,pre:Math.min(full,Math.round(pre)),due:cy.due,closed:cy.end<today()});
       }
     }
     cardItems.sort((x,y)=>x.due.localeCompare(y.due));
@@ -2997,7 +3001,7 @@ function allocCalc(ym){
   const hold=A.holdShort!==false&&(shortFix||shortRw);
   const dist=hold?0:remain;
   /* 固定支出依到期先後，看實收夠付到哪裡 */
-  const payList=[...fx.cardItems.map(x=>({name:x.name+' 卡費',date:x.due,amount:x.amount})),
+  const payList=[...fx.cardItems.filter(x=>x.amount>0).map(x=>({name:x.name+' 卡費',date:x.due,amount:x.amount})),
     ...(fx.loan?[{name:'貸款',amount:fx.loan}]:[]),...(fx.rec?[{name:'週期性付款',amount:fx.rec}]:[]),
     ...fx.items.map(x=>({name:x.name||'固定支出',amount:+x.amount}))];
   let pool=base;for(const x of payList){x.covered=Math.min(pool,x.amount);pool-=x.covered}
@@ -3079,7 +3083,7 @@ function renderPay(){
     <div class="sub" style="margin:-2px 0 6px">${al.inc.items.map(x=>`${esc(x.j.name)} ${+x.wm.slice(5)} 月份薪水 ${md(x.date)}${x.got?' 已入帳':''} ${money(x.net)}`).concat(al.A.withBonus?al.inc.B.map(x=>`${esc(x.b.name)} ${md(x.b.date)} ${money(x.c.net)}`):[]).join('・')||'這個月沒有薪水入帳'}</div>
     ${al.A.fixed?`<div class="row"><span>先扣固定支出</span><b class="num c-out">-${money(al.fx.total)}</b></div>
       <div class="sub" style="margin:-2px 0 6px">${[al.fx.cards?`信用卡費 ${money(al.fx.cards)}`:'',al.fx.loan?`貸款 ${money(al.fx.loan)}`:'',...al.fx.items.map(x=>`${esc(x.name||'固定支出')} ${money(+x.amount)}`),al.fx.rec?`週期性付款 ${money(al.fx.rec)}`:''].filter(Boolean).join('・')||'還沒有固定支出，可按「編輯」加入房租等'}</div>
-      ${al.fx.cardItems.length?`<div class="stmt" style="padding:8px 12px;margin:0 0 8px">${al.fx.cardItems.map(x=>`<div class="row" style="padding:1px 0;font-size:13px"><span>${esc(x.name)} <span class="meta">${md(x.due)} 前繳・${x.closed?'已結帳':'累計中，還會變動'}</span></span><span class="num">${money(x.amount)}</span></div>`).join('')}</div>`:''}`:''}
+      ${al.fx.cardItems.length?`<div class="stmt" style="padding:8px 12px;margin:0 0 8px">${al.fx.cardItems.map(x=>`<div class="row" style="padding:1px 0;font-size:13px"><span>${esc(x.name)} <span class="meta">${md(x.due)} 前繳・${x.amount<=0?'已提前繳清':x.pre>0?`已先繳 ${money(x.pre)}`:x.closed?'已結帳':'累計中，還會變動'}</span></span><span class="num" style="${x.amount<=0?'text-decoration:line-through;color:var(--dim)':''}">${money(x.amount<=0?x.full:x.amount)}</span></div>`).join('')}</div>`:''}`:''}
     <div class="row" style="margin-bottom:6px"><span>剩下可以分配</span><b class="num">${money(al.remain)}</b></div>
     ${al.hold?`<div class="stmt" style="border:1.5px solid var(--out);margin:4px 0 10px">
       <b style="color:var(--out)">這個月入不敷出，先處理支出，其餘先不分配</b>
