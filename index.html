@@ -757,11 +757,18 @@ function renderAccts(){
     let list=db.accounts.filter(a=>a.type===type);if(!list.length)continue;
     if(type==='credit'&&lay().cardSort!=='custom')list=[...list].sort((x,y)=>((+x.stmtDay||99)-(+y.stmtDay||99))||((+x.dueDay||99)-(+y.dueDay||99)));
     h+=`<div class="section-t"><h2>${TYPES[type]}</h2>${type==='credit'?`<button class="link" onclick="openPay()">應繳試算</button>`:''}</div>`;
+    if(type==='credit'&&list.length>1){
+      let owe=0,due=0,fut=0;
+      for(const a of list){const bl=balance(a);owe+=Math.max(0,-bl);due+=Math.max(0,cardLedger(a).unpaid);fut+=Math.max(0,bl-cardUse(a).bal)}
+      const open=Math.max(0,owe-due);
+      h+=`<div class="card" style="padding:14px 16px"><div class="sub">所有信用卡還沒繳的錢</div><div class="big num c-out">${money(owe)}</div>
+        <div class="subrow num" style="flex-wrap:wrap;gap:4px 14px"><span>已出帳未繳 <b class="c-out">${money(due)}</b></span><span>還沒結帳 <b>${money(open)}</b></span>${fut?`<span>未入帳分期 <b>${money(fut)}</b></span>`:''}</div></div>`;
+    }
     h+=list.map(a=>{let b=balance(a),fut=0;
       if(type==='credit'){const tot=cardUse(a).bal;fut=b-tot;b=tot}
-      return `<button class="acct" onclick="${type==='credit'?`openCard('${a.id}')`:type==='loan'?`openLoanView('${a.id}')`:`openAcctView('${a.id}')`}"><div class="mid"><div>${esc(a.name)}${a.excluded?'<span class="tag pend">不計入</span>':''}</div>
+      return `<button class="acct" onclick="${type==='credit'?`openAcctView('${a.id}')`:type==='loan'?`openLoanView('${a.id}')`:`openAcctView('${a.id}')`}"><div class="mid"><div>${esc(a.name)}${a.excluded?'<span class="tag pend">不計入</span>':''}</div>
         <div class="meta">${type==='loan'?loanMeta(a):type==='credit'?(a.stmtDay?(a.dueDay?`每月 ${a.stmtDay} 日結帳・${dueSame(a)?'當月':'次月'} ${a.dueDay} 日繳款`:`${a.stmtDay} 日結帳・未設最後繳款日`):'尚未設定結帳日'):'餘額'}</div></div>
-        <div style="text-align:right"><div class="amt num ${b<0?'c-out':''}">${money(b)}</div>${fut>0?`<div class="meta">含未入帳分期 ${money(fut)}</div>`:''}${type==='credit'?(()=>{const u=cardLedger(a).unpaid;const U=cardUse(a);return `<div class="meta">${u>0?'未繳 '+money(u):'無未繳'}</div>${U.limit?`<div class="meta ${U.avail<0?'c-out':U.pct>=80?'c-warn':''}">可用 ${money(U.avail)}</div>`:''}`})():''}</div></button>`}).join('');
+        <div style="text-align:right"><div class="amt num ${b<0?'c-out':''}">${money(b)}</div>${fut>0?`<div class="meta">含未入帳分期 ${money(fut)}</div>`:''}${type==='credit'&&b>0?`<div class="meta" style="color:var(--out)">${(+a.init||0)>0?'初始餘額可能填反了':'溢繳／預繳'}</div>`:''}${type==='credit'?(()=>{const u=cardLedger(a).unpaid;const U=cardUse(a);return `<div class="meta">${u>0?'未繳 '+money(u):'無未繳'}</div>${U.limit?`<div class="meta ${U.avail<0?'c-out':U.pct>=80?'c-warn':''}">可用 ${money(U.avail)}</div>`:''}`})():''}</div></button>`}).join('');
   }
   h+=`<div class="acts"><button class="btn ghost" style="flex:1" onclick="openAcctOrder()">↕ 排序</button><button class="btn ghost" style="flex:1" onclick="openAcct()">新增帳戶</button><button class="btn ghost" style="flex:1" onclick="openLoanForm()">新增貸款</button></div>`;
   $('#v-accts').innerHTML=h;
@@ -2002,7 +2009,7 @@ function drawTx(){
     ${d.recId?`<div class="banner"><span>由週期性付款自動記錄</span></div>`:''}
     ${d.inv?`<div class="banner" style="display:block"><span>發票 ${esc(d.inv.no)}${d.inv.store?'・'+esc(d.inv.store):d.inv.seller?'・統編 '+esc(d.inv.seller):''}</span>${(d.inv.items||[]).length?`<div style="margin-top:4px;color:var(--dim)">品項：${d.inv.items.map(esc).join('、')}</div>`:''}</div>`:!editing?`<div style="text-align:right;margin:-4px 0 6px"><button class="link" onclick="openPaste()">📋 貼通知</button>　<button class="link" onclick="openScan()">📷 掃發票</button></div>`:''}
     <div class="seg">${['out','in','move'].map(k=>`<button data-t="${k}" class="${d.type===k?'on':''}" ${d.instId?'disabled':''} onclick="syncTx();setType('${k}')">${{out:'支出',in:'收入',move:'轉帳'}[k]}</button>`).join('')}</div>
-    <div class="amount-in"><span>$</span><input id="amt" class="num" type="number" inputmode="decimal" enterkeyhint="done" placeholder="0" value="${d.amount}" onkeydown="if(event.key==='Enter'){event.preventDefault();saveTx()}"></div>
+    <div class="amount-in"><span>$</span><input id="amt" class="num" type="number" inputmode="decimal" enterkeyhint="done" placeholder="0" value="${d.amount}" oninput="if(draft.inst)rateFill('amt','pRate','pN','pFee')" onkeydown="if(event.key==='Enter'){event.preventDefault();saveTx()}"></div>
     <p class="hint">${d.inst?`總金額，將分 ${d.pN||'?'} 期、每月同一天入帳`:'&nbsp;'}</p>
     ${d.type==='move'
       ?`<div class="two"><div class="f"><label>從</label><select id="acc">${acctOpts(d.accountId)}</select></div>
@@ -2011,8 +2018,9 @@ function drawTx(){
     ${cats}
     ${d.type==='out'&&!d.instId&&!d.recId&&!d.loanId&&!d.jarId?`<label class="toggle"><input type="checkbox" ${d.inst?'checked':''} onchange="syncTx();draft.inst=this.checked;drawTx()"> ${editing?'改成分期付款':'分期付款'}</label>`:''}
     ${d.inst&&editing?`<p class="hint" style="margin-top:-4px">儲存後這筆 ${money(+d.amount||0)} 會拆成每月一期，原本這一筆會被取代。首期入帳日請照銀行分期通知填（通常是下一期帳單）。</p>`:''}
-    ${d.inst?`<div class="two"><div class="f"><label>期數</label><input id="pN" type="number" inputmode="numeric" min="2" max="60" value="${d.pN}" oninput="draft.pN=this.value;document.querySelector('.hint').textContent='總金額，將分 '+(this.value||'?')+' 期、每月同一天入帳'"></div>
-      <div class="f"><label>手續費總額（選填）</label><input id="pFee" type="number" inputmode="numeric" placeholder="0" value="${d.pFee}"></div></div>`:''}
+    ${d.inst?`<div class="two"><div class="f"><label>期數</label><input id="pN" type="number" inputmode="numeric" min="2" max="60" value="${d.pN}" oninput="draft.pN=this.value;rateFill('amt','pRate','pN','pFee');const h=document.querySelector('.hint');if(h&&!h.dataset.k)h.textContent='總金額，將分 '+(this.value||'?')+' 期、每月同一天入帳'"></div>
+      <div class="f"><label>年利率 %（選填）</label><input id="pRate" type="number" inputmode="decimal" step="0.01" placeholder="例：12" value="${d.pRate||''}" oninput="draft.pRate=this.value;rateFill('amt','pRate','pN','pFee')"></div></div>
+      <div class="f"><label>手續費／利息總額（選填）</label><input id="pFee" type="number" inputmode="numeric" placeholder="0" value="${d.pFee}"></div>`:''}
     <div class="f"><label>備註</label><input id="nt" list="ntl" value="${esc(d.note)}" placeholder="${d.inst?'例：新手機':'選填，打過的會自動帶分類和帳戶'}" ${editing?'':`onchange="noteFill(this.value)"`}>
       <datalist id="ntl">${d.type==='move'?'':recentNotes(d.type).map(n=>`<option value="${esc(n)}">`).join('')}</datalist></div>
     <div class="${db.projects.length?'two':''}">
@@ -2037,7 +2045,11 @@ function syncTx(){
   if(g('nt'))draft.note=g('nt').value;
   if(g('pN'))draft.pN=g('pN').value;
   if(g('pFee'))draft.pFee=g('pFee').value;
+  if(g('pRate'))draft.pRate=g('pRate').value;
 }
+/* 分期：填年利率自動算利息（本息平均攤還，每期金額相同） */
+function feeFromRate(P,rate,n){P=+P;rate=+rate;n=parseInt(n);if(!(P>0&&rate>0&&n>=1))return null;const r=rate/1200;return Math.round(P*r*n/(1-Math.pow(1+r,-n))-P)}
+function rateFill(a,r,n,f){const g=k=>document.getElementById(k);if(!g(r)||!g(f))return;const v=feeFromRate(g(a)&&g(a).value,g(r).value,g(n)&&g(n).value);if(v!=null){g(f).value=v;if(f==='pFee')draft.pFee=String(v)}}
 function setType(k){
   draft.type=k;if(k!=='out')draft.inst=false;
   const L=txLast(k);if(!db.txs.find(x=>x.id===draft.id)){if(acct(L.acc))draft.accountId=L.acc;if(k==='move'&&acct(L.acc2))draft.toAccountId=L.acc2}
@@ -2061,7 +2073,7 @@ async function saveTx(){
   if(draft.inst){
     const n=parseInt(draft.pN);
     if(!(n>=2&&n<=60))return toast('期數請填 2 到 60');
-    const p={id:uid(),title:draft.note.trim()||draft.category,total:Math.round(amount),fee:Math.round(parseFloat(draft.pFee)||0),n,
+    const p={id:uid(),title:draft.note.trim()||draft.category,total:Math.round(amount),fee:Math.round(parseFloat(draft.pFee)||0),rate:parseFloat(draft.pRate)||0,n,
       accountId:draft.accountId,category:draft.category,projectId:draft.projectId,start:draft.date};
     const o=db.txs.find(x=>x.id===draft.id);if(o)db.txs=db.txs.filter(x=>x!==o);
     db.installments.push(p);createInstallment(p);
@@ -2137,9 +2149,10 @@ function openPlanEdit(id){
   openSheet(`<h2>修改分期</h2>
     <p class="hint">已入帳的 ${posted.length} 期（共 ${money(posted.reduce((s,t)=>s+t.amount,0))}）不會變動，還沒入帳的會照新的總額和期數重新拆。</p>
     <div class="f"><label>名稱</label><input id="pe_t" value="${esc(p.title)}"></div>
-    <div class="two"><div class="f"><label>分期總額</label><input id="pe_a" type="number" inputmode="decimal" value="${p.total}"></div>
-      <div class="f"><label>手續費總額</label><input id="pe_f" type="number" inputmode="decimal" value="${p.fee||0}"></div></div>
-    <div class="two"><div class="f"><label>總期數</label><input id="pe_n" type="number" inputmode="numeric" min="${Math.max(1,posted.length)}" value="${p.n}"></div>
+    <div class="two"><div class="f"><label>分期總額</label><input id="pe_a" type="number" inputmode="decimal" value="${p.total}" oninput="rateFill('pe_a','pe_r','pe_n','pe_f')"></div>
+      <div class="f"><label>年利率 %（選填）</label><input id="pe_r" type="number" inputmode="decimal" step="0.01" placeholder="例：12" value="${p.rate||''}" oninput="rateFill('pe_a','pe_r','pe_n','pe_f')"></div></div>
+    <div class="f"><label>手續費／利息總額</label><input id="pe_f" type="number" inputmode="decimal" value="${p.fee||0}"></div>
+    <div class="two"><div class="f"><label>總期數</label><input id="pe_n" type="number" inputmode="numeric" min="${Math.max(1,posted.length)}" value="${p.n}" oninput="rateFill('pe_a','pe_r','pe_n','pe_f')"></div>
       <div class="f"><label>首期入帳日</label><input id="pe_s" type="date" value="${p.start}"></div></div>
     <div class="two"><div class="f"><label>帳戶</label><select id="pe_ac">${acctOpts(p.accountId)}</select></div>
       <div class="f"><label>分類</label><select id="pe_c">${db.categories.out.map(c=>`<option ${c===p.category?'selected':''}>${esc(c)}</option>`).join('')}</select></div></div>
@@ -2155,7 +2168,7 @@ async function savePlanEdit(id){
   const rest=Math.round((total+fee-paid)*100)/100,cnt=n-posted.length;
   if(rest<-0.01)return toast('新的總額比已入帳的金額還少，請檢查');
   if(cnt===0&&rest>0.01)return toast(`還有 ${money(rest)} 沒分到，請把期數加大`);
-  Object.assign(p,{title:g('pe_t').value.trim()||p.title,total:Math.round(total),fee:Math.round(fee),n,start,accountId:g('pe_ac').value,category:g('pe_c').value});
+  Object.assign(p,{title:g('pe_t').value.trim()||p.title,total:Math.round(total),fee:Math.round(fee),rate:parseFloat(g('pe_r').value)||0,n,start,accountId:g('pe_ac').value,category:g('pe_c').value});
   db.txs=db.txs.filter(t=>!(t.instId===id&&t.date>td));
   posted.forEach(t=>{t.note=p.title;t.category=p.category;t.accountId=p.accountId;t.instN=n});
   const s0=pd(start),per=cnt?Math.floor(rest/cnt):0,rem=Math.round((rest-per*cnt)*100)/100;
@@ -2250,6 +2263,8 @@ function drawCard(){
   const kO=c.id+'|open|'+O.end;
   $('#sheet').innerHTML=`<div class="grip"></div><h2>信用卡帳單</h2>
     <div class="f"><select onchange="cardSel=this.value;drawCard()">${acctOpts(cardSel,a=>a.type==='credit')}</select></div>
+    ${(+c.init||0)>0?`<div class="stmt" style="border:1.5px solid var(--out)"><b>這張卡的初始餘額是 +${money(c.init)}</b><div class="sub" style="margin-top:4px">App 以為你在卡裡預存了這筆錢，所以餘額變成正的、已用額度變 $0。多半是當初把欠款填成正數。</div>
+      <div style="display:flex;gap:14px;margin-top:6px"><button class="link" onclick="acct('${c.id}').init=0;save();render();drawCard();toast('已改成 0')">改成 0（開始記帳時沒有欠款）</button><button class="link" onclick="openAcct('${c.id}')">改成正確欠款 ›</button></div></div>`:''}
     <div class="total-box"><div class="sub">已結帳未繳總額</div><div class="big num ${L.unpaid>0?'c-out':''}">${money(L.unpaid)}</div>
       ${L.credit>0?`<div class="sub">溢繳／預繳 ${money(L.credit)}，會抵下一期</div>`:''}
       ${c.limit?`<div style="text-align:left">${limitBar(c)}</div>`:`<div class="sub" style="margin-top:6px"><button class="link" onclick="openAcct('${c.id}')">設定信用額度</button></div>`}
@@ -2611,25 +2626,29 @@ function acctFlow(a){
 function openAcctView(id){avId=id;avYm=today().slice(0,7);avQ='';openSheet('');drawAcctView()}
 function drawAcctView(){
   const a=acct(avId);if(!a)return closeSheet();
-  const all=acctFlow(a),q=avQ.trim().toLowerCase();
+  const all=acctFlow(a),q=avQ.trim().toLowerCase(),showAll=avQ===' ';
   const inM=all.filter(r=>r.t.date.startsWith(avYm));
-  const list=(q?all.filter(r=>`${r.t.note} ${r.t.category} ${r.other}`.toLowerCase().includes(q)):inM).slice().reverse();
+  const list=(showAll?all:q?all.filter(r=>`${r.t.note} ${r.t.category} ${r.other}`.toLowerCase().includes(q)):inM).slice().reverse();
   const inc=inM.filter(r=>r.v>0&&!r.future).reduce((s,r)=>s+r.v,0),out=inM.filter(r=>r.v<0&&!r.future).reduce((s,r)=>s-r.v,0);
   const [y,m]=avYm.split('-').map(Number);
   const nav=k=>{const d=new Date(y,m-1+k,1);return `${d.getFullYear()}-${pad(d.getMonth()+1)}`};
   $('#sheet').innerHTML=`<div class="grip"></div><h2>${esc(a.name)}</h2>
-    <div class="total-box"><div class="sub">目前餘額</div><div class="big num ${balance(a)<0?'c-out':''}">${money(balance(a))}</div>
-      <div class="acts" style="justify-content:center"><button class="btn" style="flex:0 0 auto;padding:10px 22px" onclick="openTxFor('${a.id}')">記一筆</button><button class="btn ghost" onclick="openAcct('${a.id}')">帳戶設定</button></div></div>
+    ${a.type==='credit'?(()=>{const L=cardLedger(a),b=balance(a);return `<div class="total-box"><div class="sub">${b>0?'溢繳／多記的金額':'目前欠款（含還沒結帳的）'}</div><div class="big num ${b<0?'c-out':b>0?'c-in':''}">${money(Math.abs(b))}</div>
+      <div class="sub">已結帳未繳 ${money(L.unpaid)}・本期累計 ${money(L.open.calc)}</div>
+      <div class="acts" style="justify-content:center;flex-wrap:wrap"><button class="btn" style="flex:0 0 auto;padding:10px 18px" onclick="openCard('${a.id}')">帳單與繳款</button><button class="btn ghost" style="flex:0 0 auto" onclick="openTxFor('${a.id}')">記一筆</button><button class="btn ghost" style="flex:0 0 auto" onclick="openAcct('${a.id}')">卡片設定</button></div></div>`})()
+    :`<div class="total-box"><div class="sub">目前餘額</div><div class="big num ${balance(a)<0?'c-out':''}">${money(balance(a))}</div>
+      <div class="acts" style="justify-content:center"><button class="btn" style="flex:0 0 auto;padding:10px 22px" onclick="openTxFor('${a.id}')">記一筆</button><button class="btn ghost" onclick="openAcct('${a.id}')">帳戶設定</button></div></div>`}
     <div class="f"><input id="avq" value="${esc(avQ)}" placeholder="搜尋備註、分類或對方帳戶" oninput="avQ=this.value;clearTimeout(window._avt);window._avt=setTimeout(()=>{drawAcctView();const e=$('#avq');e.focus();e.setSelectionRange(e.value.length,e.value.length)},300)"></div>
-    ${q?`<div class="sub" style="margin-bottom:8px">搜尋全部月份，找到 ${list.length} 筆</div>`:`<div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 8px">
+    ${showAll?`<div class="sub" style="margin-bottom:8px">全部月份共 ${list.length} 筆・<button class="link" onclick="avQ='';drawAcctView()">回到單月</button></div>`:q?`<div class="sub" style="margin-bottom:8px">搜尋全部月份，找到 ${list.length} 筆</div>`:`<div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 8px">
       <button class="link" onclick="avYm='${nav(-1)}';drawAcctView()">‹ 上個月</button><b>${y} 年 ${m} 月</b><button class="link" onclick="avYm='${nav(1)}';drawAcctView()">下個月 ›</button></div>
+      <div style="text-align:center;margin:-4px 0 8px"><button class="link" onclick="avQ=' ';drawAcctView()">看全部月份</button></div>
       <div class="subrow num" style="margin-bottom:8px"><span>流入 <b class="c-in">${money(inc)}</b></span><span>流出 <b class="c-out">${money(out)}</b></span></div>`}
     ${list.length?`<div class="brk">${list.map(r=>{const t=r.t,tag=t.instId?'分期':t.recId?'週期':t.loanId?'貸款':t.jarId?'存錢罐':t.salaryKey?'薪資':'';
       return `<div class="li" onclick="openTxR('${t.id}','acct')" style="cursor:pointer"><span class="nm">${esc(t.type==='move'?(r.v<0?`轉到 ${r.other}`:`從 ${r.other} 轉入`):(t.note||t.category))}${tag?` <span class="tag">${tag}</span>`:''}${r.future?' <span class="tag pend">未到</span>':''}
         <small>${md(t.date)}${t.type!=='move'&&t.note?`・${esc(t.category)}`:''}${t.type==='move'&&t.note?`・${esc(t.note)}`:''}</small></span>
         <span class="num" style="text-align:right"><span class="${r.v>0?'c-in':'c-out'}">${r.v>0?'+':''}${money(r.v)}</span><small style="display:block;color:var(--dim);font-size:12px">${r.future?'':'餘 '+money(r.bal)}</small></span></div>`}).join('')}</div>`
       :`<p class="hint" style="text-align:center">${q?'沒有符合的紀錄':'這個月沒有紀錄'}</p>`}
-    <p class="hint">點一筆可以修改。「餘」是記完這筆之後的帳戶餘額。</p>
+    <p class="hint">點一筆可以修改。「餘」是記完這筆之後的帳戶餘額${a.type==='credit'?'，信用卡負數代表欠款；繳款和退款會讓它往上加':''}。</p>
     <div class="acts"><button class="btn" onclick="closeSheet()">完成</button></div>`;
 }
 function openTxFor(id){openTx();draft.accountId=id;drawTx()}
@@ -3362,7 +3381,9 @@ function openAcct(id){
       <div class="f" style="grid-column:1/-1"><label>信用額度（選填）</label><input id="alim" type="number" inputmode="numeric" value="${a.limit||''}" placeholder="例：100000"></div></div>
     ${id&&a.type!=='credit'&&a.type!=='loan'?`<div class="f"><label>現在實際餘額</label><input id="anow" type="number" inputmode="decimal" class="num" value="${balance(a)}" data-orig="${balance(a)}">
       <p class="hint" style="margin-top:4px">打開銀行 App 或數一下錢包，填現在真正的數字，App 會自動校正。之前的記錄都不會改。</p></div>`:''}
-    <div class="f"><label>初始餘額（信用卡欠款請填負數）</label><input id="ai" type="number" inputmode="decimal" class="num" value="${a.init}"></div>
+    ${a.type==='credit'?`<div class="f"><label>開始記帳前的欠款（沒有就填 0）</label><input id="ai" data-card="1" type="number" inputmode="decimal" class="num" value="${Math.max(0,-(+a.init||0))}" placeholder="0">
+      ${(+a.init||0)>0?`<p class="hint" style="margin-top:4px;color:var(--out)">目前記錄的是「預存了 ${money(a.init)}」，信用卡通常不會這樣，多半是當初正負號填反了。儲存後會改成這格的金額。</p>`:''}</div>`
+    :`<div class="f"><label>初始餘額</label><input id="ai" type="number" inputmode="decimal" class="num" value="${a.init}"></div>`}
     <label class="toggle"><input type="checkbox" id="aex" ${a.excluded?'checked':''}> 不計入資產負債</label>
     <p class="hint" style="margin-top:-6px">例如代管的錢、公司的卡。餘額和收支照常記錄，只是不算進淨資產。</p>
     <div class="acts">${id?`<button class="btn del" onclick="delAcct('${id}')">刪除</button>`:''}
@@ -3399,6 +3420,7 @@ function saveAcct(id){
   const name=$('#an').value.trim();if(!name)return toast('請輸入帳戶名稱');
   const clamp=v=>{const n=parseInt(v);return n>=1&&n<=31?n:''};
   let init=parseFloat($('#ai').value)||0;
+  if($('#ai').dataset.card&&$('#at').value==='credit')init=-Math.abs(init);
   const nw=$('#anow');if(nw&&nw.value!==''&&nw.value!==nw.dataset.orig)init+=(parseFloat(nw.value)||0)-(+nw.dataset.orig);
   const data={name,type:$('#at').value,init,stmtDay:clamp($('#asd').value),dueDay:clamp($('#add').value),dueMonth:$('#adm').value,limit:parseFloat($('#alim').value)>0?parseFloat($('#alim').value):0,stmtExcl:$('#aex2').value==='1',excluded:$('#aex').checked};
   if(id)Object.assign(acct(id),data);else db.accounts.push({id:uid(),...data});
