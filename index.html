@@ -385,6 +385,21 @@ nav button.t.on svg{color:var(--caramel)}
 .mzc.grow .gd{animation:grow .25s ease}
 @keyframes grow{from{opacity:.3;transform:translateY(-8px)}to{opacity:1;transform:none}}
 .daytitle{display:flex;align-items:center;justify-content:space-between;margin:2px 6px 8px;font-weight:800}
+
+/* 記帳畫面一頁放得下：鍵盤固定在下面，只有分類格可以捲 */
+#sheet.txs{display:flex;flex-direction:column;overflow:hidden;height:92%;padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+#sheet.txs>*{flex:none}
+#sheet.txs .cgrid{flex:1 1 auto;min-height:64px;max-height:none;overflow-y:auto;align-content:start;margin-bottom:8px}
+#sheet.txs .kpad{margin-top:auto}
+#sheet.txs.scroll{display:block;overflow-y:auto;height:auto}#sheet.txs.scroll .cgrid{max-height:25vh}
+#sheet.txs .tplrow{margin-bottom:8px}
+#sheet.txs .amtc{padding:9px 12px}
+#sheet.txs .frow{margin-bottom:6px}
+#sheet.txs .frow input{padding:7px 0}
+#sheet.txs .kpad{gap:6px}
+#sheet.txs .kpad button{height:44px}
+#sheet.txs .kpad button.ok{height:auto}
+@media (max-height:700px){#sheet.txs .kpad button{height:40px}#sheet.txs .kpad button.ok{height:auto}#sheet.txs .amtc .ce{width:40px;height:40px;font-size:22px}#sheet.txs .amtc .av b{font-size:26px}}
 </style>
 </head>
 <body>
@@ -411,7 +426,7 @@ nav button.t.on svg{color:var(--caramel)}
 <nav><div class="in">
   <button class="t on" data-v="list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h11a2 2 0 0 1 2 2v14H8a2 2 0 0 1-2-2z"/><path d="M6 17a2 2 0 0 1 2-2h11M10 8h5"/></svg>記帳本</button>
   <button class="t" data-v="stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4a8 8 0 1 0 9 9h-9z"/><path d="M14.5 3.5a8 8 0 0 1 6 6h-6z"/></svg>統計</button>
-  <button class="fab" aria-label="記一筆（長按用範本）" onpointerdown="fabDown()" onpointerup="fabUp()" onpointerleave="fabCancel()" onpointercancel="fabCancel()" oncontextmenu="return false">+</button>
+  <button class="fab" aria-label="記一筆（長按用範本）" onclick="fabClick()" onpointerdown="fabDown()" onpointerup="fabCancel()" onpointerleave="fabCancel()" onpointercancel="fabCancel()" oncontextmenu="return false">+</button>
   <button class="t" data-v="accts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10.5h18M15.5 15h2.5"/></svg>帳戶</button>
   <button class="t" data-v="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.6"/><path d="M5 20c.9-3.7 3.6-5.6 7-5.6s6.1 1.9 7 5.6"/></svg>我的</button>
 </div></nav>
@@ -498,7 +513,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>(n<0?'-':'')+'$'+Math.abs(Math.round(n)).toLocaleString('zh-TW');
 const acct=id=>db.accounts.find(a=>a.id===id);
-const acctName=id=>(acct(id)||{name:'(已刪除)'}).name;
+const acctName=id=>{const a=acct(id);if(!a)return '(已刪除)';return db.accounts.some(x=>x!==a&&x.name===a.name)?`${a.name}（${TYPES[a.type]||''}）`:a.name};
 const projName=id=>(db.projects.find(p=>p.id===id)||{}).name;
 const cards=()=>db.accounts.filter(a=>a.type==='credit');
 const loans=()=>db.accounts.filter(a=>a.type==='loan'&&a.loan);
@@ -878,7 +893,7 @@ function openTplPick(){
 }
 let fabT=null,fabLong=false;
 function fabDown(){fabLong=false;clearTimeout(fabT);fabT=setTimeout(()=>{fabT=null;fabLong=true;if(navigator.vibrate)navigator.vibrate(25);openTplPick()},500)}
-function fabUp(){if(!fabT)return;clearTimeout(fabT);fabT=null;if(!fabLong)openTx()}
+function fabClick(){if(fabLong){fabLong=false;return}fabCancel();openTx()}
 function fabCancel(){clearTimeout(fabT);fabT=null}
 /* ---------- 完成動畫 ---------- */
 function doneFx(){const d=document.createElement('div');d.className='donefx';d.innerHTML='<div><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-15"/></svg></div>';document.body.appendChild(d);setTimeout(()=>d.remove(),950)}
@@ -914,7 +929,7 @@ function wkScroll(d,soft){
 function swipeOn(el,h){if(!el)return;let x0,y0;
   el.addEventListener('touchstart',e=>{x0=e.touches[0].clientX;y0=e.touches[0].clientY},{passive:true});
   el.addEventListener('touchend',e=>{if(x0==null)return;const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0;x0=null;
-    if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.3)h(dx<0?'L':'R');else if(Math.abs(dy)>50&&Math.abs(dy)>Math.abs(dx)*1.3)h(dy>0?'D':'U')},{passive:true})}
+    if(Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*2)h(dx<0?'L':'R')},{passive:true})}
 function wkSwipe(){swipeOn($('#wk7'),d=>{if(d==='L')wkShift(1);else if(d==='R')wkShift(-1);else if(d==='D'){lay().bookMode='cal';save();renderList()}})}
 function calSwipe(){swipeOn(document.querySelector('#calm'),d=>{if(d==='L')shiftMonth(1);else if(d==='R')shiftMonth(-1);else if(d==='U'){lay().bookMode='list';save();renderList()}})}
 
@@ -2249,7 +2264,7 @@ async function resetAll(){
 /* ================= 底部表單 ================= */
 let sheetHist=false,popSkip=false;
 function openSheet(html){
-  $('#sheet').innerHTML=`<div class="grip"></div>`+html;$('#sheet').scrollTop=0;$('#mask').classList.add('on');$('#sheet').classList.add('on');
+  $('#sheet').classList.remove('txs','scroll');$('#sheet').innerHTML=`<div class="grip"></div>`+html;$('#sheet').scrollTop=0;$('#mask').classList.add('on');$('#sheet').classList.add('on');
   if(!sheetHist){try{history.pushState({sheet:1},'');sheetHist=true}catch(e){}}
 }
 const sheetOpen=()=>$('#sheet').classList.contains('on');
@@ -2267,7 +2282,7 @@ window.addEventListener('popstate',e=>{
   sh.addEventListener('touchend',()=>{if(y0==null)return;sh.classList.remove('drag');sh.style.transform='';if(dy>90)sheetBack();y0=null});
 })();
 function closeSheet(){try{stopScan()}catch(e){}$('#mask').classList.remove('on');$('#sheet').classList.remove('on');if(sheetHist){sheetHist=false;popSkip=true;try{history.back()}catch(e){popSkip=false}}}
-const acctOpts=(sel,filter)=>db.accounts.filter(filter||(()=>true)).map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${esc(a.name)}</option>`).join('');
+const acctOpts=(sel,filter)=>db.accounts.filter(filter||(()=>true)).map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${esc(acctName(a.id))}</option>`).join('');
 const projOpts=sel=>`<option value="">無</option>`+db.projects.map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(p.name)}</option>`).join('');
 
 /* ---------- 記一筆（含分期） ---------- */
@@ -2335,7 +2350,7 @@ function kpShow(){
 }
 let okT=null,okLong=false;
 function okDown(){okLong=false;clearTimeout(okT);okT=setTimeout(()=>{okT=null;if(hasOp(draft.expr)||db.txs.find(x=>x.id===draft.id)||draft.inst)return;okLong=true;if(navigator.vibrate)navigator.vibrate(30);txAgain=true;saveTx()},550)}
-function okUp(){if(!okT)return;clearTimeout(okT);okT=null;if(okLong)return;
+function okClick(){clearTimeout(okT);okT=null;if(okLong){okLong=false;return}
   if(hasOp(draft.expr)){const v=calcE(draft.expr);draft.expr=v?String(v):'';kpShow();return}
   txAgain=false;saveTx()}
 document.addEventListener('keydown',ev=>{
@@ -2343,12 +2358,13 @@ document.addEventListener('keydown',ev=>{
   const a=document.activeElement;if(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))return;
   const map={'+':'+','-':'−','*':'×','/':'÷','.':'.','Backspace':'⌫','Escape':'AC'};
   if(/^\d$/.test(ev.key))kp(ev.key);else if(map[ev.key])kp(map[ev.key]);
-  else if(ev.key==='Enter'||ev.key==='='){okDown();clearTimeout(okT);okT=1;okUp()}else return;
+  else if(ev.key==='Enter'||ev.key==='='){okLong=false;okClick()}else return;
   ev.preventDefault();
 });
 function dateLbl(d){const t=today();return d===t?'今天':d===addDays(t,-1)?'昨天':d===addDays(t,-2)?'前天':md(d)}
 function listDone(){if(window._txRet){draft=window._txRet;window._txRet=null;openSheet('');drawTx()}else closeSheet()}
 function drawTx(){
+  $('#sheet').classList.add('txs');$('#sheet').classList.toggle('scroll',!!draft.inst);
   const d=draft,editing=!!db.txs.find(x=>x.id===d.id);
   const want=Math.round((+d.amount||0)*100)/100;
   if(calcE(d.expr||'')!==want)d.expr=want?String(want):'';
@@ -2386,7 +2402,7 @@ function drawTx(){
     ${grid}
     <div class="kpad" id="kpad">
       ${['AC','÷','×','⌫','7','8','9','−','4','5','6','+','1','2','3'].map(k=>`<button type="button" class="${/[^\d]/.test(k)?'op':''}" onclick="kp('${k}')">${k}</button>`).join('')}
-      <button type="button" class="ok" id="okk" onpointerdown="okDown()" onpointerup="okUp()" onpointerleave="clearTimeout(okT);okT=null" onpointercancel="clearTimeout(okT);okT=null" oncontextmenu="return false"></button>
+      <button type="button" class="ok" id="okk" onclick="okClick()" onpointerdown="okDown()" onpointerup="clearTimeout(okT);okT=null" onpointerleave="clearTimeout(okT);okT=null" onpointercancel="clearTimeout(okT);okT=null" oncontextmenu="return false"></button>
       ${['00','0','.'].map(k=>`<button type="button" onclick="kp('${k}')">${k}</button>`).join('')}
     </div>`;
   kpShow();
