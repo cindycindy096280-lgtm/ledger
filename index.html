@@ -400,6 +400,13 @@ nav button.t.on svg{color:var(--caramel)}
 #sheet.txs .kpad button{height:44px}
 #sheet.txs .kpad button.ok{height:auto}
 @media (max-height:700px){#sheet.txs .kpad button{height:40px}#sheet.txs .kpad button.ok{height:auto}#sheet.txs .amtc .ce{width:40px;height:40px;font-size:22px}#sheet.txs .amtc .av b{font-size:26px}}
+
+/* 預計款項 */
+.mzc .gd .dot.p{background:none;border:1.5px solid var(--caramel);width:6px;height:6px;margin-left:-3px}
+.daybox.plans{background:none;border:1.5px dashed var(--sand2);box-shadow:none;margin-top:6px}
+.tx.plan{opacity:.78}
+.tx.plan .amt{color:var(--dim)}
+.ptag{display:inline-block;margin-left:6px;font-size:11px;font-weight:700;color:var(--caramel);background:#FFF4E6;border-radius:6px;padding:1px 6px;vertical-align:middle}
 </style>
 </head>
 <body>
@@ -963,9 +970,27 @@ const kmoney=v=>v>=100000?(Math.round(v/1000)/10)+'萬':v>=10000?(Math.round(v/1
 function mzCell(d,Y,by,pick){
   const td=today(),w=pd(d).getDay(),o=by[d];
   const lbl=d.slice(8)==='01'?(+d.slice(5,7))+'月':d.slice(8);
-  return `<button class="${w===0?'su ':w===6?'sa ':''}${d.slice(0,7)!==Y?'om ':''}${d.slice(8)==='01'?'mo ':''}${d===td?'td ':''}${d===bookDay?'sel':''}" onclick="${pick}('${d}')" ondblclick="openTxOn('${d}')" aria-label="${md(d)}"><b>${lbl}</b>${o?`<i class="dot ${o.o?'':'n'}"></i>`:''}</button>`;
+  return `<button class="${w===0?'su ':w===6?'sa ':''}${d.slice(0,7)!==Y?'om ':''}${d.slice(8)==='01'?'mo ':''}${d===td?'td ':''}${d===bookDay?'sel':''}" onclick="${pick}('${d}')" ondblclick="openTxOn('${d}')" aria-label="${md(d)}"><b>${lbl}</b>${o?`<i class="dot ${o.o?'':o.n?'n':'p'}"></i>`:''}</button>`;
 }
-function mzBy(s,e){const by={};for(const t of db.txs)if(t.date>=s&&t.date<=e&&t.type!=='move'){const o=(by[t.date]||(by[t.date]={o:0,n:0}));if(t.type==='out')o.o+=t.amount;else o.n+=t.amount}return by}
+function mzBy(s,e){const by={};for(const t of db.txs)if(t.date>=s&&t.date<=e&&t.type!=='move'){const o=(by[t.date]||(by[t.date]={o:0,n:0}));if(t.type==='out')o.o+=t.amount;else o.n+=t.amount}
+  for(const x of planItems(s,e))(by[x.date]||(by[x.date]={o:0,n:0})).p=1;return by}
+/* 預計款項：還沒到期、還沒記的週期性付款、貸款、卡費（只顯示，不算進收支） */
+function planItems(s,e){
+  const td=today(),from=addDays(td,1),lo=s>from?s:from,out=[];if(lo>e)return out;
+  for(const r of db.recurring){if(!r.start)continue;
+    for(const d of occurrences(r,lo,e)){if(db.txs.some(t=>t.recId===r.id&&t.date===d))continue;
+      out.push({date:d,kind:'rec',id:r.id,title:r.name,amt:+r.amount||0,type:r.type,acc:r.accountId,cat:r.category,vary:r.vary})}}
+  for(const a of db.accounts.filter(a=>a.type==='loan'&&a.loan)){try{for(const x of lSchedule(a)){if(x.date>e)break;if(x.date>=lo)out.push({date:x.date,kind:'loan',id:a.id,title:`${a.name} 第 ${x.i} 期`,amt:x.pay,type:'out',acc:a.loan.from||a.loan.payFrom||'',cat:'貸款'})}}catch(err){}}
+  for(const c of cards()){try{const T=cardLedger(c).target;if(T&&T.due&&T.remain>0&&T.due>=lo&&T.due<=e)out.push({date:T.due,kind:'card',id:c.id,title:`${c.name} 卡費`,amt:T.remain,type:'move',acc:c.id,cat:'卡費'})}catch(err){}}
+  return out.sort((a,b)=>a.date.localeCompare(b.date));
+}
+function planRow(x){
+  const em=x.kind==='card'?'💳':x.kind==='loan'?'🏦':x.type==='move'?'🔁':catEmoji(x.cat);
+  const go=x.kind==='rec'?`openRec('${x.id}')`:x.kind==='loan'?`openLoanView('${x.id}')`:`openCard('${x.id}')`;
+  const sign=x.type==='in'?'+':x.type==='out'?'-':'';
+  return `<button class="tx plan" onclick="${go}"><div class="dot" style="background:var(--bg);font-size:21px">${em}</div><div class="mid"><div>${esc(x.title)}<span class="ptag">預計</span></div><div class="meta">${x.kind==='rec'?(x.vary?'金額會變動・':'')+'週期性・'+esc(acctName(x.acc)):x.kind==='loan'?'貸款扣款':'信用卡繳款日'}</div></div><div class="amt num">${sign}${money(x.amt)}</div></button>`;
+}
+function planBox(list){return list.length?`<div class="daybox plans">${list.map(planRow).join('')}</div>`:''}
 const MZ_WH=`<div class="wh">${[...'日一二三四五六'].map(w=>`<span>週${w}</span>`).join('')}</div>`;
 function calPick(d){bookDay=d;if(d.slice(0,7)!==ym()){cur=pd(d.slice(0,7)+'-01');render()}else renderListBody()}
 function calHTML(txs,anim){
@@ -973,9 +998,9 @@ function calHTML(txs,anim){
   if(!bookDay||!bookDay.startsWith(Y))bookDay=td.startsWith(Y)?td:Y+'-01';
   const s=weekStart(Y+'-01'),e=addDays(weekStart(ds(new Date(y,m+1,0))),6),by=mzBy(s,e);
   let g='';for(let d=s;d<=e;d=addDays(d,1))g+=mzCell(d,Y,by,'calPick');
-  const L=db.txs.filter(t=>t.date===bookDay).sort((a,b)=>b.ts-a.ts);
+  const L=db.txs.filter(t=>t.date===bookDay).sort((a,b)=>b.ts-a.ts),P=planItems(bookDay,bookDay);
   return `<div class="mzc ${anim||''}" id="calm">${MZ_WH}<div class="gd">${g}</div><button class="pull" aria-label="收合成週" onclick="lay().bookMode='list';save();renderList()"></button></div>
-    ${L.length?`<div class="day">${dayHead(bookDay,L)}<div class="daybox">${L.map(txRow).join('')}</div></div>`:`<div class="sub" style="text-align:center;margin:4px 0 8px">${md(bookDay)} 沒有紀錄</div>`}
+    ${L.length||P.length?`<div class="day">${dayHead(bookDay,L)}${L.length?`<div class="daybox">${L.map(txRow).join('')}</div>`:''}${planBox(P)}</div>`:`<div class="sub" style="text-align:center;margin:4px 0 8px">${md(bookDay)} 沒有紀錄</div>`}
     <button class="addday" onclick="openTxOn('${bookDay}')">＋ 記在 ${md(bookDay)}</button>`;
 }
 function renderListBody(){
@@ -986,11 +1011,13 @@ function renderListBody(){
   let h='';
   if(q){const out=txs.filter(t=>t.type==='out').reduce((s,t)=>s+t.amount,0),inc=txs.filter(t=>t.type==='in').reduce((s,t)=>s+t.amount,0);
     h=`<div class="card"><div class="sub">搜尋「${esc(listQ.trim())}」・全部月份共 ${txs.length} 筆</div><div class="subrow num"><span>支出 <b class="c-out">${money(out)}</b></span><span>收入 <b class="c-in">${money(inc)}</b></span></div><div style="margin-top:6px"><button class="link" onclick="listQ='';renderList()">清除搜尋</button></div></div>`}
-  if(!txs.length){box.innerHTML=(q?'':weekHTML(txs))+h+(q?`<div class="empty"><b>找不到符合的紀錄</b>可以試試其他關鍵字，或只打金額</div>`:`<div class="empty">${art()}<b>這個月還沒有紀錄</b>點下方的 + 記下第一筆，或切到日曆點日期記帳</div>`);return}
+  if(!txs.length&&(q||!planItems(ym()+'-01',ym()+'-31').length)){box.innerHTML=(q?'':weekHTML(txs))+h+(q?`<div class="empty"><b>找不到符合的紀錄</b>可以試試其他關鍵字，或只打金額</div>`:`<div class="empty">${art()}<b>這個月還沒有紀錄</b>點下方的 + 記下第一筆，或切到日曆點日期記帳</div>`);return}
   const byDay={};
   txs.sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts).forEach(t=>(byDay[t.date]||=[]).push(t));
   if(!q)h=weekHTML(txs)+h;
-  for(const d in byDay)h+=`<div class="day" data-day="${d}">${dayHead(d,byDay[d],!q)}<div class="daybox">${byDay[d].map(txRow).join('')}</div></div>`;
+  const PL={};if(!q)for(const x of planItems(ym()+'-01',ym()+'-31'))(PL[x.date]||=[]).push(x);
+  const dayKeys=[...new Set([...Object.keys(byDay),...Object.keys(PL)])].sort().reverse();
+  for(const d of dayKeys){const L=byDay[d]||[];h+=`<div class="day" data-day="${d}">${dayHead(d,L,!q)}${L.length?`<div class="daybox">${L.map(txRow).join('')}</div>`:''}${planBox(PL[d]||[])}</div>`}
   box.innerHTML=h;if(!q)wkSwipe();
 }
 function txRow(t){
