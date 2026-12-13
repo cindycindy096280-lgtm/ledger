@@ -964,15 +964,15 @@ function bookTop(){
 }
 /* 整個月預估：已花＋已排定（日期還沒到的紀錄，例如分期）＋預計（週期性、貸款利息） */
 function estCalc(Y){
-  const td=today(),s=Y+'-01',e=Y+'-31',mt=db.txs.filter(t=>t.date>=s&&t.date<=e&&t.type==='out');
+  const td=today(),s=Y+'-01',e=Y+'-31',mt=db.txs.filter(t=>t.date>=s&&t.date<=e&&(t.type==='out'||(t.type==='move'&&t.loanId)));
   const spent=mt.filter(t=>t.date<=td).reduce((a,t)=>a+t.amount,0),schedL=mt.filter(t=>t.date>td),sched=schedL.reduce((a,t)=>a+t.amount,0);
   const P=planItems(s,e);let plan=0,card=0,prin=0;const planL=[];
   for(const x of P){
     if(x.kind==='rec'&&x.type==='out'){plan+=x.amt;planL.push({date:x.date,title:x.title,amt:x.amt,em:catEmoji(x.cat),tag:'預計'})}
-    else if(x.kind==='loan'){const it=x.it??0;plan+=it;prin+=x.amt-it;planL.push({date:x.date,title:x.title+'（利息）',amt:it,em:'🏦',tag:'預計'})}
+    else if(x.kind==='loan'){plan+=x.amt;planL.push({date:x.date,title:x.title+'（本金＋利息）',amt:x.amt,em:'🏦',tag:'預計'})}
     else if(x.kind==='card')card+=x.amt;
   }
-  return {spent,sched,plan,total:spent+sched+plan,card,prin,list:[...schedL.map(t=>({date:t.date,title:(t.note||t.category),amt:t.amount,em:catEmoji(t.category),tag:t.instId?'分期':'已排定',id:t.id})),...planL].sort((a,b)=>a.date.localeCompare(b.date))};
+  return {spent,sched,plan,total:spent+sched+plan,card,prin,list:[...schedL.map(t=>({date:t.date,title:(t.note||t.category),amt:t.amount,em:t.loanId?'🏦':catEmoji(t.category),tag:t.instId?'分期':t.loanId?'貸款':'已排定',id:t.id})),...planL].sort((a,b)=>a.date.localeCompare(b.date))};
 }
 function estHTML(Y){
   const E=estCalc(Y);if(!E.sched&&!E.plan&&Y===today().slice(0,7)&&!E.card)return '';
@@ -981,7 +981,7 @@ function estHTML(Y){
     <div class="row"><b>📅 ${+Y.slice(5)} 月整個月預估支出</b><b class="num c-out" style="font-size:19px">${money(E.total)}</b></div>
     <div class="bar3"><i style="width:${w(E.spent)}%"></i><i class="b" style="width:${w(E.sched)}%"></i><i class="c" style="width:${w(E.plan)}%"></i></div>
     <div class="lg num"><span><i></i>已花 ${money(E.spent)}</span><span><i class="b"></i>已排定 ${money(E.sched)}</span><span><i class="c"></i>預計 ${money(E.plan)}</span></div>
-    ${E.card||E.prin?`<div class="lg2 num">這個月還要繳${E.card?`：卡費 ${money(E.card)}`:''}${E.prin?`${E.card?'・':'：'}貸款本金 ${money(E.prin)}`:''}（不算支出）</div>`:''}
+    ${E.card?`<div class="lg2 num">另外還要繳卡費 ${money(E.card)}（刷卡當天已算進支出，不重複加）</div>`:''}
   </button>`;
 }
 function openEst(Y){
@@ -991,8 +991,8 @@ function openEst(Y){
       <div class="sub">已花 ${money(E.spent)}・已排定 ${money(E.sched)}・預計 ${money(E.plan)}</div></div>
     <h3 style="margin:14px 4px 6px;font-size:14px;color:var(--dim)">接下來還會花的（${E.list.length} 筆）</h3>
     ${E.list.length?`<div class="brk">${E.list.map(x=>`<div class="li"${x.id?` onclick="openTxR('${x.id}')" style="cursor:pointer"`:''}><span class="nm">${x.em} ${esc(x.title)} <span class="tag">${x.tag}</span><small>${md(x.date)}</small></span><span class="num c-out">${money(x.amt)}</span></div>`).join('')}</div>`:'<p class="hint" style="text-align:center">這個月接下來沒有排定的支出</p>'}
-    ${E.card||E.prin?`<p class="hint">另外還要繳${E.card?` 信用卡帳單 ${money(E.card)}`:''}${E.prin?`、貸款本金 ${money(E.prin)}`:''}。刷卡的消費在刷卡當天已經算進支出，所以卡費不重複算；貸款只把利息算成支出。</p>`:''}
-    <p class="hint">「預計」是還沒到期的週期性付款和貸款利息，金額會變動的項目用上次的金額估算。</p>
+    ${E.card?`<p class="hint">另外還要繳信用卡帳單 ${money(E.card)}。刷卡的消費在刷卡當天已經算進支出，所以卡費不重複加。</p>`:''}
+    <p class="hint">「預計」是還沒到期的週期性付款和貸款扣款。貸款整期（本金＋利息）都算進這裡的預估；統計頁的支出只算利息，因為本金是在還欠款。</p>
     <div class="acts"><button class="btn" onclick="closeSheet()">完成</button></div>`);
 }
 function renderList(){
