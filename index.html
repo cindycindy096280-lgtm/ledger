@@ -407,6 +407,15 @@ nav button.t.on svg{color:var(--caramel)}
 .tx.plan{opacity:.78}
 .tx.plan .amt{color:var(--dim)}
 .ptag{display:inline-block;margin-left:6px;font-size:11px;font-weight:700;color:var(--caramel);background:#FFF4E6;border-radius:6px;padding:1px 6px;vertical-align:middle}
+
+.est{display:block;width:100%;text-align:left;border:0;background:var(--bg);border-radius:18px;padding:12px 14px;margin-top:10px;font:inherit;color:var(--cocoa)}
+.est .row{align-items:center}
+.bar3{display:flex;height:10px;border-radius:6px;overflow:hidden;background:var(--sand);margin:8px 0 6px}
+.bar3 i{display:block;background:var(--out)}.bar3 i.b{background:#E3A598}.bar3 i.c{background:repeating-linear-gradient(45deg,#F1CFC6 0 4px,#F8E4DE 4px 8px)}
+.est .lg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;color:var(--dim)}
+.est .lg i{display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--out);margin-right:4px;vertical-align:-1px}
+.est .lg i.b{background:#E3A598}.est .lg i.c{background:#F1CFC6}
+.est .lg2{font-size:12px;color:var(--dim);margin-top:4px}
 </style>
 </head>
 <body>
@@ -950,7 +959,41 @@ function bookTop(){
     <div class="duo"><button class="tile t-out" style="border:0" onclick="statType='out';go('stats')"><span>💸 ${+Y.slice(5)} 月支出</span><b>${money(out)}</b></button>
       <button class="tile t-in" style="border:0" onclick="statType='in';go('stats')"><span>💰 ${+Y.slice(5)} 月收入</span><b>${money(inc)}</b></button></div>
     <div class="sub" style="text-align:center;margin-top:8px">結餘 <b class="num">${money(inc-out)}</b></div>
+    ${Y>=today().slice(0,7)?estHTML(Y):''}
     ${isNow?budgetHTML(out):''}</div>`;
+}
+/* 整個月預估：已花＋已排定（日期還沒到的紀錄，例如分期）＋預計（週期性、貸款利息） */
+function estCalc(Y){
+  const td=today(),s=Y+'-01',e=Y+'-31',mt=db.txs.filter(t=>t.date>=s&&t.date<=e&&t.type==='out');
+  const spent=mt.filter(t=>t.date<=td).reduce((a,t)=>a+t.amount,0),schedL=mt.filter(t=>t.date>td),sched=schedL.reduce((a,t)=>a+t.amount,0);
+  const P=planItems(s,e);let plan=0,card=0,prin=0;const planL=[];
+  for(const x of P){
+    if(x.kind==='rec'&&x.type==='out'){plan+=x.amt;planL.push({date:x.date,title:x.title,amt:x.amt,em:catEmoji(x.cat),tag:'預計'})}
+    else if(x.kind==='loan'){const it=x.it??0;plan+=it;prin+=x.amt-it;planL.push({date:x.date,title:x.title+'（利息）',amt:it,em:'🏦',tag:'預計'})}
+    else if(x.kind==='card')card+=x.amt;
+  }
+  return {spent,sched,plan,total:spent+sched+plan,card,prin,list:[...schedL.map(t=>({date:t.date,title:(t.note||t.category),amt:t.amount,em:catEmoji(t.category),tag:t.instId?'分期':'已排定',id:t.id})),...planL].sort((a,b)=>a.date.localeCompare(b.date))};
+}
+function estHTML(Y){
+  const E=estCalc(Y);if(!E.sched&&!E.plan&&Y===today().slice(0,7)&&!E.card)return '';
+  const w=v=>E.total?(v/E.total*100).toFixed(1):0;
+  return `<button class="est" onclick="openEst('${Y}')">
+    <div class="row"><b>📅 ${+Y.slice(5)} 月整個月預估支出</b><b class="num c-out" style="font-size:19px">${money(E.total)}</b></div>
+    <div class="bar3"><i style="width:${w(E.spent)}%"></i><i class="b" style="width:${w(E.sched)}%"></i><i class="c" style="width:${w(E.plan)}%"></i></div>
+    <div class="lg num"><span><i></i>已花 ${money(E.spent)}</span><span><i class="b"></i>已排定 ${money(E.sched)}</span><span><i class="c"></i>預計 ${money(E.plan)}</span></div>
+    ${E.card||E.prin?`<div class="lg2 num">這個月還要繳${E.card?`：卡費 ${money(E.card)}`:''}${E.prin?`${E.card?'・':'：'}貸款本金 ${money(E.prin)}`:''}（不算支出）</div>`:''}
+  </button>`;
+}
+function openEst(Y){
+  const E=estCalc(Y);
+  openSheet(`<h2>${+Y.slice(5)} 月預估支出</h2>
+    <div class="total-box"><div class="sub">整個月預估</div><div class="big num c-out">${money(E.total)}</div>
+      <div class="sub">已花 ${money(E.spent)}・已排定 ${money(E.sched)}・預計 ${money(E.plan)}</div></div>
+    <h3 style="margin:14px 4px 6px;font-size:14px;color:var(--dim)">接下來還會花的（${E.list.length} 筆）</h3>
+    ${E.list.length?`<div class="brk">${E.list.map(x=>`<div class="li"${x.id?` onclick="openTxR('${x.id}')" style="cursor:pointer"`:''}><span class="nm">${x.em} ${esc(x.title)} <span class="tag">${x.tag}</span><small>${md(x.date)}</small></span><span class="num c-out">${money(x.amt)}</span></div>`).join('')}</div>`:'<p class="hint" style="text-align:center">這個月接下來沒有排定的支出</p>'}
+    ${E.card||E.prin?`<p class="hint">另外還要繳${E.card?` 信用卡帳單 ${money(E.card)}`:''}${E.prin?`、貸款本金 ${money(E.prin)}`:''}。刷卡的消費在刷卡當天已經算進支出，所以卡費不重複算；貸款只把利息算成支出。</p>`:''}
+    <p class="hint">「預計」是還沒到期的週期性付款和貸款利息，金額會變動的項目用上次的金額估算。</p>
+    <div class="acts"><button class="btn" onclick="closeSheet()">完成</button></div>`);
 }
 function renderList(){
   const mode=lay().bookMode||'list';
@@ -980,7 +1023,7 @@ function planItems(s,e){
   for(const r of db.recurring){if(!r.start)continue;
     for(const d of occurrences(r,lo,e)){if(db.txs.some(t=>t.recId===r.id&&t.date===d))continue;
       out.push({date:d,kind:'rec',id:r.id,title:r.name,amt:+r.amount||0,type:r.type,acc:r.accountId,cat:r.category,vary:r.vary})}}
-  for(const a of db.accounts.filter(a=>a.type==='loan'&&a.loan)){try{for(const x of lSchedule(a)){if(x.date>e)break;if(x.date>=lo)out.push({date:x.date,kind:'loan',id:a.id,title:`${a.name} 第 ${x.i} 期`,amt:x.pay,type:'out',acc:a.loan.from||a.loan.payFrom||'',cat:'貸款'})}}catch(err){}}
+  for(const a of db.accounts.filter(a=>a.type==='loan'&&a.loan)){try{for(const x of lSchedule(a)){if(x.date>e)break;if(x.date>=lo)out.push({date:x.date,kind:'loan',id:a.id,title:`${a.name} 第 ${x.i} 期`,amt:x.pay,it:x.interest,type:'out',acc:a.loan.from||a.loan.payFrom||'',cat:'貸款'})}}catch(err){}}
   for(const c of cards()){try{const T=cardLedger(c).target;if(T&&T.due&&T.remain>0&&T.due>=lo&&T.due<=e)out.push({date:T.due,kind:'card',id:c.id,title:`${c.name} 卡費`,amt:T.remain,type:'move',acc:c.id,cat:'卡費'})}catch(err){}}
   return out.sort((a,b)=>a.date.localeCompare(b.date));
 }
