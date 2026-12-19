@@ -2448,6 +2448,7 @@ function drawTx(){
   $('#sheet').innerHTML=`<div class="grip"></div>
     ${d.instId?`<div class="banner"><span>分期第 ${d.instNo}/${d.instN} 期${plan?'・'+esc(plan.title):''}</span><button class="link" onclick="openPlan('${d.instId}')">管理分期 ›</button></div>`:''}
     ${d.recId?`<div class="banner"><span>由週期性付款自動記錄</span></div>`:''}
+    ${d.postDate&&d.postDate!==d.date?`<div class="banner"><span>這筆延到 ${md(d.postDate)} 才入帳（算下期帳單）</span><button class="link" onclick="syncTx();delete draft.postDate;drawTx();toast('已移回原日期，按完成儲存')">移回這期</button></div>`:''}
     ${d.inv?`<div class="banner" style="display:block"><span>發票 ${esc(d.inv.no)}${d.inv.store?'・'+esc(d.inv.store):d.inv.seller?'・統編 '+esc(d.inv.seller):''}</span>${(d.inv.items||[]).length?`<div style="margin-top:4px;color:var(--dim)">品項：${d.inv.items.map(esc).join('、')}</div>`:''}</div>`:''}
     <div class="ttop"><button class="ibtn" aria-label="關閉" onclick="txBack()">✕</button>
       <div class="seg">${['out','in','move'].map(k=>`<button data-t="${k}" class="${d.type===k?'on':''}" ${d.instId?'disabled':''} onclick="syncTx();setType('${k}')">${{out:'支出',in:'收入',move:'轉帳'}[k]}</button>`).join('')}</div>
@@ -2545,6 +2546,7 @@ async function saveTx(){
       if(c===2)sibs.forEach(x=>x.amount=amount);
     }
   }
+  if(orig&&orig.postDate&&!draft.postDate){delete t.postDate;t.checked=false}
   if(orig)db.txs[db.txs.indexOf(orig)]=t;else db.txs.push(t);
   if(t.instId)planSync(t.instId);
   if(t.inv&&t.inv.seller&&t.type==='out')db.invCat[t.inv.seller]=t.category;
@@ -2770,6 +2772,9 @@ function drawRecon(){
       <span class="num ${i.amount<0?'c-in':''}" onclick="openTxR('${i.id}','recon')" style="cursor:pointer">${money(i.amount)}</span>
       ${i.deferred&&i.orig>=cy.start?'':i.deferred?`<button class="sbtn" onclick="reconDefer('${i.id}',false)">移回</button>`:''}
       <button class="sbtn" onclick="reconDefer('${i.id}',true)">延到下期</button></div>`).join('')||'<p class="hint">這期沒有刷卡紀錄。</p>'}</div>
+    ${(()=>{const D=db.txs.filter(t=>t.accountId===c.id&&t.postDate&&t.postDate>cy.end&&t.date>=cy.start&&t.date<=cy.end).sort((a,b)=>a.date.localeCompare(b.date));
+      return D.length?`<h3 style="margin:16px 4px 4px;font-size:14px;color:var(--dim)">已延到下期的（${D.length} 筆）</h3><p class="hint" style="margin:0 4px 6px">按錯了按「移回」就會回到這期。</p>
+      <div>${D.map(t=>`<div class="li"><span class="nm" onclick="openTxR('${t.id}','recon')" style="cursor:pointer">${esc(t.note||t.category)}<small>${md(t.date)} 消費・延到 ${md(t.postDate)} 入帳</small></span><span class="num">${money(t.amount)}</span><button class="sbtn" onclick="reconDefer('${t.id}',false)">移回</button></div>`).join('')}</div>`:''})()}
     ${proj.length?`<p class="hint" style="margin-top:10px">還沒扣款的週期性付款（不列入對帳）：${proj.map(i=>`${esc(i.name)} ${md(i.date)} ${money(i.amount)}`).join('、')}</p>`:''}
     <div class="acts">${st.reconciled?`<button class="btn ghost" onclick="reconDone(false)">取消對帳</button>`:''}
       <button class="btn ghost" onclick="openCard('${c.id}')">返回</button><button class="btn" onclick="reconDone(true)">完成對帳</button></div>`;
