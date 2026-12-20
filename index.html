@@ -1079,20 +1079,27 @@ function txRow(t){
 
 /* ================= 統計 ================= */
 let statType='out',statProj='all';
-function donut(items,total){
+function donut(items,total,lbl){
   const R=70,C=2*Math.PI*R;let off=0;
   const arcs=items.map((it,i)=>{const len=it.v/total*C;
     const s=`<circle r="${R}" cx="90" cy="90" fill="none" stroke="${PALETTE[i%PALETTE.length]}" stroke-width="26" stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-off}" transform="rotate(-90 90 90)"/>`;
     off+=len;return s}).join('');
   return `<svg width="180" height="180" viewBox="0 0 180 180" role="img" aria-label="分類佔比圖">
     <circle r="${R}" cx="90" cy="90" fill="none" stroke="var(--sand)" stroke-width="26"/>${arcs}
-    <text x="90" y="84" text-anchor="middle" fill="var(--dim)" font-size="12">${statType==='out'?'總支出':'總收入'}</text>
+    <text x="90" y="84" text-anchor="middle" fill="var(--dim)" font-size="12">${lbl||(statType==='out'?'總支出':'總收入')}</text>
     <text x="90" y="106" text-anchor="middle" fill="var(--cocoa)" font-size="19" font-weight="800">${money(total)}</text></svg>`;
 }
 let statOpen='';
 function renderStats(){
   let txs=monthTxs().filter(t=>t.type===statType);
   if(statProj!=='all')txs=txs.filter(t=>(t.projectId||'')===(statProj==='none'?'':statProj));
+  const fixOn=statType==='out'&&statProj==='all'&&lay().statFix!==false;let fixN=0;
+  if(fixOn){const Y=ym(),s=Y+'-01',e=Y+'-31';
+    for(const t of db.txs)if(t.date>=s&&t.date<=e&&t.type==='move'&&t.loanId){txs.push({...t,type:'out',category:'貸款',note:t.note||'貸款本金',_fx:'本金'});fixN++}
+    for(const x of planItems(s,e)){
+      if(x.kind==='rec'&&x.type==='out'){txs.push({id:'',ts:0,type:'out',amount:x.amt,category:x.cat||'其他',note:x.title,date:x.date,accountId:x.acc,_fx:'預計',_go:`openRec('${x.id}')`});fixN++}
+      else if(x.kind==='loan'){txs.push({id:'',ts:0,type:'out',amount:x.amt,category:'貸款',note:x.title+'（本金＋利息）',date:x.date,accountId:x.acc,_fx:'預計',_go:`openLoanView('${x.id}')`});fixN++}
+    }}
   const sums={};txs.forEach(t=>sums[t.category]=(sums[t.category]||0)+t.amount);
   const items=Object.entries(sums).map(([k,v])=>({k,v})).sort((a,b)=>b.v-a.v);
   const total=items.reduce((s,i)=>s+i.v,0);
@@ -1104,16 +1111,16 @@ function renderStats(){
       +db.projects.map(p=>`<button class="chip ${statProj===p.id?'on':''}" onclick="statProj='${p.id}';render()">${esc(p.name)}</button>`).join('')
       +`<button class="chip ${statProj==='none'?'on':''}" onclick="statProj='none';render()">無專案</button></div>`;
   }
-  if(statType==='out'&&statProj==='all')h+=`<div class="card">${budgetHTML(total)}</div>`;
+  if(statType==='out'&&statProj==='all')h+=`<div class="card">${budgetHTML(txs.filter(t=>!t._fx).reduce((a,t)=>a+t.amount,0))}</div>`;
   h+=`<div class="card"><h2>分類佔比</h2>`;
   if(!items.length)h+=`<div class="empty">${art()}<b>這個月沒有${statType==='out'?'支出':'收入'}紀錄</b></div>`;
-  else h+=`<div class="donut-wrap">${donut(items,total)}</div>`+items.map((it,i)=>{const open=statOpen===it.k,L=open?txs.filter(t=>t.category===it.k).sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts):[];
+  if(statType==='out'&&statProj==='all')h+=`<div style="display:flex;justify-content:flex-end;margin:-6px 0 4px"><button class="chip ${fixOn?'on':''}" onclick="lay().statFix=${fixOn?'false':'true'};save();render()">${fixOn?'✓ ':''}含固定支出預估</button></div>`;
+  if(items.length)h+=`<div class="donut-wrap">${donut(items,total,fixOn&&fixN?'本月預估支出':'')}</div>`+items.map((it,i)=>{const open=statOpen===it.k,L=open?txs.filter(t=>t.category===it.k).sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts):[];
       return `<div class="li" onclick="statOpen=statOpen===${esc(JSON.stringify(it.k))}?'':${esc(JSON.stringify(it.k))};render()" style="cursor:pointer"><span class="sw" style="background:${PALETTE[i%PALETTE.length]}"></span>
       <span class="nm">${esc(it.k)} <small style="display:inline;color:var(--caramel)">${open?'▲':'▼'}</small></span><span class="num">${money(it.v)}</span><span class="pc num">${(it.v/total*100).toFixed(1)}%</span></div>
-      ${open?`<div class="brk" style="margin:0 0 8px 22px">${L.map(t=>`<div class="li" onclick="openTx('${t.id}')" style="cursor:pointer"><span class="nm">${esc(t.note||t.category)}${t.instId?` <span class="tag">分期 ${t.instNo}/${t.instN}</span>`:''}${t.date>today()?' <span class="tag pend">未入帳</span>':''}<small>${md(t.date)}・${esc(acctName(t.accountId))}</small></span><span class="num">${money(t.amount)} ›</span></div>`).join('')}
+      ${open?`<div class="brk" style="margin:0 0 8px 22px">${L.map(t=>`<div class="li" onclick="${t._go||`openTx('${t.id}')`}" style="cursor:pointer"><span class="nm">${esc(t.note||t.category)}${t.instId?` <span class="tag">分期 ${t.instNo}/${t.instN}</span>`:''}${t._fx?` <span class="tag" style="background:#FFF4E6;color:var(--caramel)">${t._fx}</span>`:t.date>today()?' <span class="tag pend">未入帳</span>':''}<small>${md(t.date)}・${esc(acctName(t.accountId))}</small></span><span class="num">${money(t.amount)} ›</span></div>`).join('')}
         <div class="sub" style="margin-top:4px">${L.length} 筆，點一筆可以修改</div></div>`:''}`}).join('');
   h+=`</div>`;
-  if(statType==='out'&&statProj==='all')h+=fixedHTML(ym());
   if(db.projects.length){
     h+=`<div class="card"><h2>專案累計支出（全部期間）</h2>`+db.projects.map(p=>{
       const s=db.txs.filter(t=>t.type==='out'&&t.projectId===p.id).reduce((a,t)=>a+t.amount,0);
