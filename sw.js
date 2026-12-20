@@ -1,12 +1,14 @@
 // 記帳本：離線快取＋繳費通知
-const C='ledger-v3';
+const C='ledger-v4';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(['./','index.html','manifest.json','icon-192.png','icon-512.png'])))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
   const r=e.request;if(r.method!=='GET')return;
   const same=new URL(r.url).origin===location.origin;
   if(same&&/rules\.json/.test(r.url))return; /* 級距檔每次都抓最新 */
-  e.respondWith(fetch(r).then(res=>{if(res.ok&&(same||r.url.includes('cdnjs')||r.url.includes('jsdelivr'))){const cp=res.clone();caches.open(C).then(c=>c.put(r,cp))}return res})
+  /* 自己網站的頁面每次都向 GitHub 確認有沒有新版（不吃瀏覽器 10 分鐘快取） */
+  const fresh=same&&(r.mode==='navigate'||/\.(html|js|json)$|\/$/.test(new URL(r.url).pathname));
+  e.respondWith((fresh?fetch(r.url,{cache:'no-cache',credentials:'same-origin'}):fetch(r)).then(res=>{if(res.ok&&(same||r.url.includes('cdnjs')||r.url.includes('jsdelivr'))){const cp=res.clone();caches.open(C).then(c=>c.put(r,cp))}return res})
     .catch(()=>caches.match(r).then(m=>m||caches.match('index.html'))));
 });
 
