@@ -2580,6 +2580,20 @@ async function saveTx(){
       if(c===2)sibs.forEach(x=>x.amount=amount);
     }
   }
+  if(orig&&orig.instId&&t.date!==orig.date){
+    const sibs=db.txs.filter(x=>x.instId===orig.instId&&x.instNo>orig.instNo).sort((a,b)=>a.instNo-b.instNo);
+    let follow=!sibs.length;
+    if(sibs.length){
+      const nd=pd(t.date);
+      const c=await choose(`第 ${orig.instNo} 期的日期從 ${md(orig.date)} 改成 ${md(t.date)}。\n後面還有 ${sibs.length} 期，要怎麼處理？`,
+        [`後面 ${sibs.length} 期也跟著改（每月 ${nd.getDate()} 號）`,'只改這一期']);
+      if(c<0)return;
+      follow=c===0;
+      if(c===0)sibs.forEach(x=>{x.date=ds(mkDate(nd.getFullYear(),nd.getMonth()+(x.instNo-orig.instNo),nd.getDate()));delete x.postDate;x.checked=false});
+    }
+    const pl=db.installments.find(x=>x.id===orig.instId);
+    if(pl&&orig.instNo===1&&follow)pl.start=t.date;
+  }
   if(orig&&orig.postDate&&!draft.postDate){delete t.postDate;t.checked=false}
   if(orig)db.txs[db.txs.indexOf(orig)]=t;else db.txs.push(t);
   if(t.instId)planSync(t.instId);
