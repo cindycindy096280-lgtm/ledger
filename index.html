@@ -1113,12 +1113,46 @@ function renderStats(){
       ${open?`<div class="brk" style="margin:0 0 8px 22px">${L.map(t=>`<div class="li" onclick="openTx('${t.id}')" style="cursor:pointer"><span class="nm">${esc(t.note||t.category)}${t.instId?` <span class="tag">分期 ${t.instNo}/${t.instN}</span>`:''}${t.date>today()?' <span class="tag pend">未入帳</span>':''}<small>${md(t.date)}・${esc(acctName(t.accountId))}</small></span><span class="num">${money(t.amount)} ›</span></div>`).join('')}
         <div class="sub" style="margin-top:4px">${L.length} 筆，點一筆可以修改</div></div>`:''}`}).join('');
   h+=`</div>`;
+  if(statType==='out'&&statProj==='all')h+=fixedHTML(ym());
   if(db.projects.length){
     h+=`<div class="card"><h2>專案累計支出（全部期間）</h2>`+db.projects.map(p=>{
       const s=db.txs.filter(t=>t.type==='out'&&t.projectId===p.id).reduce((a,t)=>a+t.amount,0);
       return `<div class="li"><span class="nm">${esc(p.name)}</span><span class="num">${money(s)}</span></div>`}).join('')+`</div>`;
   }
   $('#v-stats').innerHTML=h;
+}
+
+/* 固定支出：週期性付款、貸款（本金＋利息）、分期；已扣的照紀錄，還沒到的照預計 */
+function fixedCalc(Y){
+  const s=Y+'-01',e=Y+'-31',td=today(),M=db.txs.filter(t=>t.date>=s&&t.date<=e);
+  const G={rec:[],loan:[],inst:[]};
+  for(const t of M){
+    if(t.recId&&t.type==='out'){const r=db.recurring.find(x=>x.id===t.recId);G.rec.push({name:r?r.name:(t.note||t.category),date:t.date,amt:t.amount,em:catEmoji(t.category),done:t.date<=td,go:`openTx('${t.id}')`})}
+    else if(t.instId&&t.type==='out'){const pl=db.installments.find(x=>x.id===t.instId);G.inst.push({name:(pl?pl.title:t.note||t.category)+` ${t.instNo}/${t.instN}`,date:t.date,amt:t.amount,em:catEmoji(t.category),done:t.date<=td,go:`openTx('${t.id}')`})}
+  }
+  const LG={};for(const t of M)if(t.loanId&&(t.type==='move'||t.type==='out')){const k=t.loanId+':'+(t.loanNo||t.date);const a=acct(t.loanId);(LG[k]||(LG[k]={name:(a?a.name:'貸款')+(t.loanNo?` 第 ${t.loanNo} 期`:''),date:t.date,amt:0,em:'🏦',done:t.date<=td,go:`openLoanView('${t.loanId}')`})).amt+=t.amount}
+  G.loan.push(...Object.values(LG));
+  for(const x of planItems(s,e)){
+    if(x.kind==='rec'&&x.type==='out')G.rec.push({name:x.title,date:x.date,amt:x.amt,em:catEmoji(x.cat),done:false,go:`openRec('${x.id}')`});
+    else if(x.kind==='loan')G.loan.push({name:x.title,date:x.date,amt:x.amt,em:'🏦',done:false,go:`openLoanView('${x.id}')`});
+  }
+  for(const k in G)G[k].sort((a,b)=>a.date.localeCompare(b.date));
+  const sum=L=>L.reduce((a,x)=>a+x.amt,0),fixed=sum(G.rec)+sum(G.loan)+sum(G.inst);
+  const vari=M.filter(t=>t.type==='out'&&!t.recId&&!t.instId&&!t.loanId).reduce((a,t)=>a+t.amount,0);
+  return {G,fixed,vari,sum};
+}
+function fixedHTML(Y){
+  const F=fixedCalc(Y),{G,sum}=F;
+  if(!F.fixed)return `<div class="card"><h2>固定支出</h2><p class="hint" style="margin:0">這個月沒有週期性付款、貸款或分期。到「我的 → 週期性付款」設定房租、訂閱這類每月固定的款項，這裡就會自動統計。</p></div>`;
+  const tot=F.fixed+F.vari,pf=tot?F.fixed/tot*100:0;
+  const sec=(k,t,em)=>G[k].length?`<div class="row" style="margin:12px 0 2px"><b>${em} ${t}</b><b class="num">${money(sum(G[k]))}</b></div>
+    ${G[k].map(x=>`<div class="li" onclick="${x.go}" style="cursor:pointer"><span class="nm">${x.em} ${esc(x.name)} <span class="tag" ${x.done?'':'style="background:#FFF4E6;color:var(--caramel)"'}>${x.done?'已扣':'預計'}</span><small>${md(x.date)}</small></span><span class="num">${money(x.amt)}</span></div>`).join('')}`:'';
+  return `<div class="card"><h2>固定支出</h2>
+    <div class="row" style="align-items:baseline"><span class="sub">${+Y.slice(5)} 月固定支出</span><b class="num c-out" style="font-size:24px">${money(F.fixed)}</b></div>
+    <div class="bar3" style="margin:10px 0 6px"><i style="width:${pf.toFixed(1)}%"></i><i class="c" style="width:${(100-pf).toFixed(1)}%"></i></div>
+    <div class="subrow num" style="font-size:13px"><span>固定 ${money(F.fixed)}（${pf.toFixed(0)}%）</span><span>其他花費 ${money(F.vari)}</span></div>
+    ${sec('rec','週期性付款','🔁')}${sec('loan','貸款（本金＋利息）','🏦')}${sec('inst','分期','🧾')}
+    <p class="hint" style="margin:10px 0 0">固定支出含這個月還沒扣的「預計」款項，貸款也算整期（本金＋利息）；上面的總支出只算已經記下來的支出、貸款只算利息，所以這裡可能比較大。</p></div>`;
 }
 
 /* ================= 帳戶 ================= */
