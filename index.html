@@ -416,6 +416,21 @@ nav button.t.on svg{color:var(--caramel)}
 .est .lg i{display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--out);margin-right:4px;vertical-align:-1px}
 .est .lg i.b{background:#E3A598}.est .lg i.c{background:#F1CFC6}
 .est .lg2{font-size:12px;color:var(--dim);margin-top:4px}
+
+/* 願望清單／煞車 */
+.askbox.brake{max-width:360px;width:100%}
+.bk-top{font-size:15px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px dashed var(--line)}
+.bk-top b{margin-left:auto}
+.bk-main{text-align:center;padding:14px 0 8px}
+.bk-main .big{font-size:34px}
+.bk-l{font-size:14px;padding:4px 2px;color:var(--dim)}
+.bk-l b{color:var(--cocoa)}
+.bk-tip{background:#FFF4E6;color:var(--caramel);border-radius:12px;padding:9px 12px;font-size:13.5px;margin-top:8px;line-height:1.5}
+.bk-ck{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim);margin-top:10px}
+.bk-ck input{width:18px;height:18px;accent-color:var(--caramel)}
+.li.wish .wbtn{display:flex;gap:4px;margin-left:6px}
+.wh3{margin:14px 4px 4px;font-size:14px;color:var(--dim)}
+.chip.want.on{background:#F3D9D2;color:var(--out)}
 </style>
 </head>
 <body>
@@ -817,6 +832,7 @@ function renderHome(){
 
   h+=runwayHTML();
   h+=jarsCard();
+  h+=wishCard();
 
   // 薪資與配置
   if(jobs().length){
@@ -1160,6 +1176,95 @@ function fixedHTML(Y){
     <div class="subrow num" style="font-size:13px"><span>固定 ${money(F.fixed)}（${pf.toFixed(0)}%）</span><span>其他花費 ${money(F.vari)}</span></div>
     ${sec('rec','週期性付款','🔁')}${sec('loan','貸款（本金＋利息）','🏦')}${sec('inst','分期','🧾')}
     <p class="hint" style="margin:10px 0 0">固定支出含這個月還沒扣的「預計」款項，貸款也算整期（本金＋利息）；上面的總支出只算已經記下來的支出、貸款只算利息，所以這裡可能比較大。</p></div>`;
+}
+
+
+/* ================= 願望清單＋衝動消費煞車 ================= */
+const wishes=()=>db.wishes||(db.wishes=[]);
+const wantCats=()=>lay().wantCats||[];
+function brakeInfo(amt){
+  const R=jobs().length?runway():null,out={lines:[],tip:''};
+  if(R&&!R.bad.length){
+    const after=R.left-amt,pd0=Math.max(0,Math.floor(R.perDay)),pd1=Math.max(0,Math.floor(after/R.days));
+    out.main={label:`買了之後，到 ${md(R.H)} 發薪前還能用`,v:after};
+    out.lines.push(['每天可以花',`${money(pd0)} → <b>${money(pd1)}</b>`]);
+    if(pd0>0)out.lines.push(['等於',`${(amt/pd0).toFixed(amt/pd0<10?1:0)} 天的生活費`]);
+    out.tip=after<0?`買了會撐不到 ${md(R.H)} 發薪，還差 ${money(-after)}。`:amt>pd0*3?`這筆是你每天能花的 ${(amt/Math.max(1,pd0)).toFixed(0)} 倍，買了之後這 ${R.days} 天每天要少花 ${money(pd0-pd1)}。`:'在你每天能花的範圍內，記得明天少花一點就補回來。';
+  }
+  const Y=today().slice(0,7),spent=db.txs.filter(t=>t.type==='out'&&t.date.startsWith(Y)&&t.date<=today()).reduce((a,t)=>a+t.amount,0);
+  if(db.budget){const left=db.budget-spent-amt;if(!out.main)out.main={label:'買了之後，這個月預算剩',v:left};else out.lines.push(['這個月預算剩',`<b class="${left<0?'c-out':''}">${money(left)}</b>`]);if(!out.tip)out.tip=left<0?`會超出這個月預算 ${money(-left)}。`:''}
+  if(!out.main){out.main={label:'買了之後，這個月總共花',v:spent+amt,neg:1}}
+  const sk=wishes().filter(w=>w.status==='skip').reduce((a,w)=>a+(+w.price||0),0);
+  if(sk)out.lines.push(['之前忍住沒買',`省下 ${money(sk)}`]);
+  return out;
+}
+function brake(amt,cat,name){
+  return new Promise(res=>{
+    const I=brakeInfo(amt),w=document.createElement('div');w.className='askbg';
+    const asked=wantCats().includes(cat);
+    w.innerHTML=`<div class="askbox brake"><div class="bk-top"><span class="ptag">想買</span> ${esc(catEmoji(cat))} ${esc(name||cat)} <b class="num">${money(amt)}</b></div>
+      <div class="bk-main"><div class="sub">${I.main.label}</div><div class="big num ${I.main.v<0||I.main.neg?'c-out':'c-in'}">${money(I.main.v)}</div></div>
+      ${I.lines.map(([a,b])=>`<div class="row bk-l"><span>${a}</span><span class="num">${b}</span></div>`).join('')}
+      ${I.tip?`<div class="bk-tip">${I.tip}</div>`:''}
+      <label class="bk-ck"><input type="checkbox" ${asked?'checked':''}> 以後「${esc(cat)}」都先問我</label>
+      <button class="btn" data-v="wish" style="width:100%;margin-top:12px">先不買，放進願望清單</button>
+      <div class="acts" style="margin-top:8px"><button class="btn ghost" data-v="no">先不買</button><button class="btn ghost" data-v="buy">買了，記帳</button></div></div>`;
+    const ck=w.querySelector('input');
+    const done=v=>{const L=wantCats().filter(c=>c!==cat);if(ck.checked)L.push(cat);lay().wantCats=L;save();w.remove();res(v)};
+    w.querySelectorAll('button').forEach(b=>b.onclick=()=>done(b.dataset.v));
+    w.onclick=e=>{if(e.target===w)done('no')};
+    document.body.appendChild(w);requestAnimationFrame(()=>w.classList.add('on'));
+  });
+}
+function wishDays(w){return Math.max(0,Math.round((pd(today())-pd(w.added))/864e5))}
+function wishRow(w){
+  const i=wishes().indexOf(w);
+  return `<div class="li wish"><span class="nm" onclick="openWishForm('${w.id}')" style="cursor:pointer">${catEmoji(w.cat)} ${esc(w.name)}<small>${w.status==='wish'?`想了 ${wishDays(w)} 天`:w.status==='bought'?`${md(w.done)} 買了`:`${md(w.done)} 決定不買`}${w.note?'・'+esc(w.note):''}</small></span>
+    <span class="num">${money(+w.price||0)}</span>
+    ${w.status==='wish'?`<span class="wbtn"><button class="sbtn" onclick="wishBuy('${w.id}')">買了</button><button class="sbtn" onclick="wishSkip('${w.id}')">不買了</button></span>`:`<button class="sbtn" onclick="wishBack('${w.id}')">放回</button>`}</div>`;
+}
+function wishCard(){
+  const A=wishes().filter(w=>w.status==='wish').sort((a,b)=>a.added.localeCompare(b.added)),sum=A.reduce((a,w)=>a+(+w.price||0),0);
+  const sk=wishes().filter(w=>w.status==='skip').reduce((a,w)=>a+(+w.price||0),0);
+  return `<div class="card" data-sec="wish" data-name="願望清單"><h2>願望清單<span><button class="link" onclick="openWishForm()">＋ 新增</button></span></h2>
+    ${A.length?`<div class="subrow num" style="margin:-4px 0 6px"><span>${A.length} 項・共 <b>${money(sum)}</b></span>${sk?`<span>忍住沒買 <b class="c-in">${money(sk)}</b></span>`:''}</div>${A.slice(0,4).map(wishRow).join('')}
+      ${A.length>4||wishes().length>A.length?`<button class="link" style="margin-top:6px" onclick="openWishList()">看全部 ›</button>`:''}`
+    :`<p class="hint" style="margin:0">想買但不急的東西先放這裡，等幾天還想要再買。${sk?`目前忍住沒買，省下 <b>${money(sk)}</b>。`:''}${wishes().length?` <button class="link" onclick="openWishList()">看紀錄 ›</button>`:''}</p>`}</div>`;
+}
+function openWishList(){
+  const L=wishes(),A=L.filter(w=>w.status==='wish'),B=L.filter(w=>w.status!=='wish').sort((a,b)=>(b.done||'').localeCompare(a.done||''));
+  const sk=L.filter(w=>w.status==='skip').reduce((a,w)=>a+(+w.price||0),0);
+  openSheet(`<h2>願望清單</h2>
+    <div class="total-box"><div class="sub">忍住沒買，省下</div><div class="big num c-in">${money(sk)}</div><div class="sub">還在想的 ${A.length} 項，共 ${money(A.reduce((a,w)=>a+(+w.price||0),0))}</div></div>
+    ${A.length?`<h3 class="wh3">還在想的</h3>${A.map(wishRow).join('')}`:''}
+    ${B.length?`<h3 class="wh3">已經決定的</h3>${B.map(wishRow).join('')}`:''}
+    <div class="acts"><button class="btn ghost" onclick="closeSheet()">關閉</button><button class="btn" onclick="openWishForm()">＋ 新增</button></div>`);
+}
+let wdraft=null;
+function openWishForm(id){
+  const w=id?wishes().find(x=>x.id===id):null;
+  wdraft=w?{...w}:{id:'',name:'',price:'',cat:db.categories.out.includes('購物')?'購物':db.categories.out[0],note:'',status:'wish',added:today()};
+  openSheet(`<h2>${w?'修改願望':'加到願望清單'}</h2>
+    <div class="f"><label>想買什麼</label><input id="wn" value="${esc(wdraft.name)}" placeholder="例：電熱毯"></div>
+    <div class="two"><div class="f"><label>價格</label><input id="wp" type="number" inputmode="numeric" value="${wdraft.price}"></div>
+    <div class="f"><label>分類</label><select id="wc">${db.categories.out.map(c=>`<option ${c===wdraft.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></div></div>
+    <div class="f"><label>為什麼想買（選填）</label><input id="wt" value="${esc(wdraft.note||'')}" placeholder="例：冬天很冷、雙 12 打折"></div>
+    <div class="acts">${w?`<button class="btn ghost" onclick="wishDel('${w.id}')">刪除</button>`:''}<button class="btn ghost" onclick="closeSheet()">取消</button><button class="btn" onclick="saveWish()">儲存</button></div>`);
+  setTimeout(()=>{const e=$('#wn');if(e&&!w)e.focus()},250);
+}
+function saveWish(){
+  const g=k=>document.getElementById(k).value.trim(),name=g('wn');if(!name)return toast('請輸入想買什麼');
+  Object.assign(wdraft,{name,price:+g('wp')||0,cat:g('wc'),note:g('wt')});
+  if(wdraft.id){const i=wishes().findIndex(x=>x.id===wdraft.id);wishes()[i]=wdraft}else{wdraft.id=uid();wishes().push(wdraft)}
+  save();closeSheet();render();toast('已放進願望清單');
+}
+async function wishDel(id){if(!await ask('刪除這個願望？','刪除'))return;db.wishes=wishes().filter(w=>w.id!==id);save();closeSheet();render()}
+function wishSkip(id){const w=wishes().find(x=>x.id===id);if(!w)return;w.status='skip';w.done=today();save();render();if($('#sheet').classList.contains('on')&&$('#sheet').querySelector('.wh3'))openWishList();toast(`忍住了！省下 ${money(+w.price||0)}`)}
+function wishBack(id){const w=wishes().find(x=>x.id===id);if(!w)return;w.status='wish';delete w.done;save();render();openWishList()}
+function wishBuy(id){
+  const w=wishes().find(x=>x.id===id);if(!w)return;
+  openTx();Object.assign(draft,{type:'out',category:db.categories.out.includes(w.cat)?w.cat:draft.category,note:w.name,want:true,_wish:w.id});
+  if(+w.price){draft.amount=String(+w.price);draft.expr=String(+w.price)}drawTx();
 }
 
 /* ================= 帳戶 ================= */
@@ -2045,6 +2150,7 @@ function setItems(){
       ['專案',`${db.projects.length} 個`,"editList('proj')"],
       ['週期性付款（房租、訂閱、保費）',`${db.recurring.length} 項`,'openRecList()'],
       ['記帳範本',`${tpls().length} 個`,'openTplList()'],
+      ['願望清單',`${wishes().filter(w=>w.status==='wish').length} 項`,'openWishList()'],
       ['存錢罐',`${db.jars.length} 個`,"setFold('jars',0);go('home');setTimeout(()=>{const e=document.querySelector('[data-sec=jars]');e&&e.scrollIntoView({behavior:'smooth'})},120)"]]],
     ['信用卡與貸款',[
       ['信用卡結帳日／最後繳款日',`${cards().length} 張`,'openCardDates()'],
@@ -2076,7 +2182,7 @@ function setItems(){
       ['關於與免責聲明',`v${APP_VER}`,'openAbout()']]]
   ];
 }
-const SET_ICO=[[/範本/,'📌'],[/預算/,'🎯'],[/支出分類/,'🏷️'],[/收入分類/,'💵'],[/專案/,'📁'],[/週期/,'🔁'],[/存錢罐/,'🐷'],[/結帳日/,'📆'],[/試算/,'🧮'],[/貸款/,'🏦'],[/薪資/,'💼'],[/勞健保/,'🩺'],[/投保/,'⚖️'],[/繳費通知/,'🔔'],[/備份提醒/,'⏰'],[/匯出備份/,'💾'],[/從備份/,'📥'],[/貼上通知/,'📋'],[/通知自動/,'⚡'],[/掃發票/,'📷'],[/載具/,'🧾'],[/其他記帳/,'📊'],[/區塊順序/,'↕️'],[/展開/,'📂'],[/帳戶排列/,'💳'],[/圖片/,'🖼️'],[/回饋/,'💬'],[/關於/,'ℹ️']];
+const SET_ICO=[[/願望/,'🎁'],[/範本/,'📌'],[/預算/,'🎯'],[/支出分類/,'🏷️'],[/收入分類/,'💵'],[/專案/,'📁'],[/週期/,'🔁'],[/存錢罐/,'🐷'],[/結帳日/,'📆'],[/試算/,'🧮'],[/貸款/,'🏦'],[/薪資/,'💼'],[/勞健保/,'🩺'],[/投保/,'⚖️'],[/繳費通知/,'🔔'],[/備份提醒/,'⏰'],[/匯出備份/,'💾'],[/從備份/,'📥'],[/貼上通知/,'📋'],[/通知自動/,'⚡'],[/掃發票/,'📷'],[/載具/,'🧾'],[/其他記帳/,'📊'],[/區塊順序/,'↕️'],[/展開/,'📂'],[/帳戶排列/,'💳'],[/圖片/,'🖼️'],[/回饋/,'💬'],[/關於/,'ℹ️']];
 function setIco(t){for(const [re,e] of SET_ICO)if(re.test(t))return e;return '⚙️'}
 function renderSet(){
   $('#v-set').innerHTML=`<div class="lsearch"><input type="search" value="${esc(setQ)}" placeholder="🔍 找設定，例如：通知、分類、備份" oninput="setQ=this.value;renderSetBody()"></div><div id="setBody"></div>`;
@@ -2503,6 +2609,7 @@ function drawTx(){
       <label class="chip">📅 ${d.inst?'首期 ':''}${dateLbl(d.date)}<input id="dt" type="date" value="${d.date}" onchange="syncTx();drawTx()"></label>
       ${d.type==='move'?'':`<label class="chip">💳 <select id="acc" onchange="syncTx();drawTx()">${acctOpts(d.accountId)}</select></label>`}
       ${db.projects.length||d.projectId?`<label class="chip">📁 <select id="pj">${projOpts(d.projectId)}</select></label>`:''}
+      ${d.type==='out'&&!d.instId&&!d.recId&&!d.loanId?`<button class="chip want ${d.want?'on':''}" onclick="syncTx();draft.want=!draft.want;drawTx()">💭 ${d.want?'想要的':'想要？'}</button>`:''}
       ${canInst?`<button class="chip ${d.inst?'on':''}" onclick="syncTx();draft.inst=!draft.inst;drawTx()">🧾 ${editing?'改成分期':'分期'}</button>`:''}
       ${editing?'':`<button class="chip" onclick="openPaste()">📋 貼通知</button><button class="chip" onclick="openScan()">📷 掃發票</button>`}
       ${txBackTo?`<button class="chip" onclick="txBack()">↩ 返回</button>`:''}
@@ -2558,6 +2665,12 @@ async function saveTx(){
     const dup=db.txs.find(x=>x.date===draft.date&&x.type===draft.type&&Math.abs(x.amount-amount)<0.005&&(draft.type==='move'?x.accountId===draft.accountId:(x.category===draft.category||x.accountId===draft.accountId)));
     if(dup&&!await ask(`${md(draft.date)} 已經有一筆差不多的紀錄：\n${dup.type==='move'?'轉帳':dup.category}${dup.note?'「'+dup.note+'」':''} ${money(dup.amount)}（${acctName(dup.accountId)}）\n\n還要再記一筆嗎？`,'還是要記','先不要'))return;
   }
+  if(!db.txs.some(x=>x.id===draft.id)&&draft.type==='out'&&!draft._wish&&(draft.want||wantCats().includes(draft.category))){
+    const r=await brake(amount,draft.category,(draft.note||'').trim());
+    if(r==='wish'){wishes().push({id:uid(),name:(draft.note||'').trim()||draft.category,price:amount,cat:draft.category,note:'',status:'wish',added:today()});save();txAgain=false;closeSheet();render();return toast('已放進願望清單，過幾天還想要再買')}
+    if(r!=='buy')return;
+    draft.want=true;
+  }
   if(draft.inst){
     const n=parseInt(draft.pN);
     if(!(n>=2&&n<=60))return toast('期數請填 2 到 60');
@@ -2601,6 +2714,8 @@ async function saveTx(){
     const pl=db.installments.find(x=>x.id===orig.instId);
     if(pl&&orig.instNo===1&&follow)pl.start=t.date;
   }
+  if(draft.want)t.want=true;else delete t.want;delete t._wish;
+  if(draft._wish){const w=wishes().find(x=>x.id===draft._wish);if(w){w.status='bought';w.done=t.date}}
   if(orig&&orig.postDate&&!draft.postDate){delete t.postDate;t.checked=false}
   if(orig)db.txs[db.txs.indexOf(orig)]=t;else db.txs.push(t);
   if(t.instId)planSync(t.instId);
