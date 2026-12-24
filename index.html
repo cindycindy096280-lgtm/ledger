@@ -2563,7 +2563,7 @@ function kpShow(){
   if(g('amtv'))g('amtv').textContent=money(v);
   if(g('amte'))g('amte').textContent=hasOp(e)?e:'';
   if(g('okk'))g('okk').innerHTML=hasOp(e)?'＝':`完成${db.txs.find(x=>x.id===draft.id)||draft.inst?'':'<small>長按連續記</small>'}`;
-  if(draft.inst)rateFill('amt','pRate','pN','pFee');
+  if(draft.inst){rateFill('amt','pRate','pN','pFee');instPrev('amt','pFee','pN','pM','pRem','pPv')}
 }
 let okT=null,okLong=false;
 function okDown(){okLong=false;clearTimeout(okT);okT=setTimeout(()=>{okT=null;if(hasOp(draft.expr)||db.txs.find(x=>x.id===draft.id)||draft.inst)return;okLong=true;if(navigator.vibrate)navigator.vibrate(30);txAgain=true;saveTx()},550)}
@@ -2617,7 +2617,11 @@ function drawTx(){
     ${d.inst?`<div class="instbox">${editing?`<p class="hint" style="margin:0 2px 8px">儲存後這筆會拆成每月一期，原本這一筆會被取代。首期日期照銀行分期通知填。</p>`:''}
       <div class="two"><div class="f"><label>期數</label><input id="pN" type="number" inputmode="numeric" min="2" max="60" value="${d.pN}" oninput="draft.pN=this.value;rateFill('amt','pRate','pN','pFee')"></div>
       <div class="f"><label>年利率 %（選填）</label><input id="pRate" type="number" inputmode="decimal" step="0.01" placeholder="例：12" value="${d.pRate||''}" oninput="draft.pRate=this.value;rateFill('amt','pRate','pN','pFee')"></div></div>
-      <div class="f"><label>手續費／利息總額（選填）</label><input id="pFee" type="number" inputmode="numeric" placeholder="0" value="${d.pFee}"></div></div>`:''}
+      <div class="f"><label>手續費／利息總額（選填）</label><input id="pFee" type="number" inputmode="numeric" placeholder="0" value="${d.pFee}" oninput="draft.pFee=this.value;instPrev('amt','pFee','pN','pM','pRem','pPv')"></div>
+      <div class="two"><div class="f"><label>計算方式</label><select id="pM" onchange="draft.pM=this.value;rateFill('amt','pRate','pN','pFee')"><option value="flat" ${d.pM!=='prin'?'selected':''}>本息平均</option><option value="prin" ${d.pM==='prin'?'selected':''}>本金平均</option></select></div>
+      <div class="f"><label>零頭放在</label><select id="pRem" onchange="draft.pRem=this.value;rateFill('amt','pRate','pN','pFee')"><option value="first" ${d.pRem!=='last'?'selected':''}>第一期</option><option value="last" ${d.pRem==='last'?'selected':''}>最後一期</option></select></div></div>
+      <label class="bk-ck" style="margin:0 2px 8px"><input type="checkbox" id="pS" ${d.pSplit?'checked':''} onchange="draft.pSplit=this.checked"> 利息另外記一筆（分類「利息」）</label>
+      <p class="hint" id="pPv" style="margin:0 2px 8px"></p></div>`:''}
     ${grid}
     <div class="kpad" id="kpad">
       ${['AC','÷','×','⌫','7','8','9','−','4','5','6','+','1','2','3'].map(k=>`<button type="button" class="${/[^\d]/.test(k)?'op':''}" onclick="kp('${k}')">${k}</button>`).join('')}
@@ -2637,10 +2641,11 @@ function syncTx(){
   if(g('pN'))draft.pN=g('pN').value;
   if(g('pFee'))draft.pFee=g('pFee').value;
   if(g('pRate'))draft.pRate=g('pRate').value;
+  if(g('pM'))draft.pM=g('pM').value;if(g('pRem'))draft.pRem=g('pRem').value;if(g('pS'))draft.pSplit=g('pS').checked;
 }
 /* 分期：填年利率自動算利息（本息平均攤還，每期金額相同） */
-function feeFromRate(P,rate,n){P=+P;rate=+rate;n=parseInt(n);if(!(P>0&&rate>0&&n>=1))return null;const r=rate/1200;return Math.round(P*r*n/(1-Math.pow(1+r,-n))-P)}
-function rateFill(a,r,n,f){const g=k=>document.getElementById(k);if(!g(r)||!g(f))return;const v=feeFromRate(g(a)&&g(a).value,g(r).value,g(n)&&g(n).value);if(v!=null){g(f).value=v;if(f==='pFee')draft.pFee=String(v)}}
+function feeFromRate(P,rate,n,m){P=+P;rate=+rate;n=parseInt(n);if(!(P>0&&rate>0&&n>=1))return null;const r=rate/1200;if(m==='prin')return Math.round(P*r*(n+1)/2);return Math.round(P*r*n/(1-Math.pow(1+r,-n))-P)}
+function rateFill(a,r,n,f){const g=k=>document.getElementById(k);if(!g(r)||!g(f))return;const mi=f==='pFee'?'pM':'pe_m',ri=f==='pFee'?'pRem':'pe_rem';const v=feeFromRate(g(a)&&g(a).value,g(r).value,g(n)&&g(n).value,g(mi)&&g(mi).value);if(v!=null){g(f).value=v;if(f==='pFee')draft.pFee=String(v)}instPrev(a,f,n,mi,ri,f==='pFee'?'pPv':'pe_pv')}
 function setType(k){
   draft.type=k;if(k!=='out')draft.inst=false;
   const L=txLast(k);if(!db.txs.find(x=>x.id===draft.id)){if(acct(L.acc))draft.accountId=L.acc;if(k==='move'&&acct(L.acc2))draft.toAccountId=L.acc2}
@@ -2674,7 +2679,7 @@ async function saveTx(){
   if(draft.inst){
     const n=parseInt(draft.pN);
     if(!(n>=2&&n<=60))return toast('期數請填 2 到 60');
-    const p={id:uid(),title:draft.note.trim()||draft.category,total:Math.round(amount),fee:Math.round(parseFloat(draft.pFee)||0),rate:parseFloat(draft.pRate)||0,n,
+    const p={id:uid(),title:draft.note.trim()||draft.category,total:Math.round(amount),fee:Math.round(parseFloat(draft.pFee)||0),rate:parseFloat(draft.pRate)||0,n,method:draft.pM==='prin'?'prin':'flat',remAt:draft.pRem==='last'?'last':'first',splitInt:!!draft.pSplit,
       accountId:draft.accountId,category:draft.category,projectId:draft.projectId,start:draft.date};
     const o=db.txs.find(x=>x.id===draft.id);if(o)db.txs=db.txs.filter(x=>x!==o);
     db.installments.push(p);createInstallment(p);
@@ -2701,12 +2706,14 @@ async function saveTx(){
     }
   }
   if(orig&&orig.instId&&t.date!==orig.date){
+    db.txs.filter(x=>x.instId===orig.instId&&x.instNo===orig.instNo&&x.id!==orig.id).forEach(x=>x.date=t.date);
     const sibs=db.txs.filter(x=>x.instId===orig.instId&&x.instNo>orig.instNo).sort((a,b)=>a.instNo-b.instNo);
     let follow=!sibs.length;
     if(sibs.length){
       const nd=pd(t.date);
-      const c=await choose(`第 ${orig.instNo} 期的日期從 ${md(orig.date)} 改成 ${md(t.date)}。\n後面還有 ${sibs.length} 期，要怎麼處理？`,
-        [`後面 ${sibs.length} 期也跟著改（每月 ${nd.getDate()} 號）`,'只改這一期']);
+      const sc=new Set(sibs.map(x=>x.instNo)).size;
+      const c=await choose(`第 ${orig.instNo} 期的日期從 ${md(orig.date)} 改成 ${md(t.date)}。\n後面還有 ${sc} 期，要怎麼處理？`,
+        [`後面 ${sc} 期也跟著改（每月 ${nd.getDate()} 號）`,'只改這一期']);
       if(c<0)return;
       follow=c===0;
       if(c===0)sibs.forEach(x=>{x.date=ds(mkDate(nd.getFullYear(),nd.getMonth()+(x.instNo-orig.instNo),nd.getDate()));delete x.postDate;x.checked=false});
@@ -2732,15 +2739,33 @@ async function delTx(){
 }
 
 /* ---------- 分期 ---------- */
+/* 分期每期金額：method flat=本息平均（每期一樣）、prin=本金平均＋利息依剩餘本金（每期遞減）；remAt 零頭放第一期或最後一期 */
+function instSched(total,fee,n,method,remAt){
+  total=+total||0;fee=+fee||0;n=Math.max(1,parseInt(n)||1);
+  const P=Math.floor(total/n),pr=Math.round((total-P*n)*100)/100,prin=Array(n).fill(P),int=Array(n).fill(0);
+  if(method==='prin'){const W=n*(n+1)/2;for(let k=0;k<n;k++)int[k]=Math.floor(fee*(n-k)/W)}
+  else{const F=Math.floor(fee/n);int.fill(F)}
+  const ir=Math.round((fee-int.reduce((a,b)=>a+b,0))*100)/100,at=remAt==='last'?n-1:0;
+  prin[at]+=pr;int[at]+=ir;
+  return prin.map((p,k)=>({prin:Math.round(p*100)/100,int:Math.round(int[k]*100)/100,amt:Math.round((p+int[k])*100)/100}));
+}
+function intCat(){const L=db.categories.out;const c=L.find(x=>/利息/.test(x)&&!/貸款/.test(x))||L.find(x=>/手續費/.test(x));if(c)return c;L.push('利息');return '利息'}
+function instTxs(p,k,s,date){
+  const base={type:'out',accountId:p.accountId,toAccountId:'',projectId:p.projectId||'',date,note:p.title,instId:p.id,instNo:k+1,instN:p.n};
+  if(p.splitInt&&s.int>0)return [{...base,id:uid(),ts:Date.now()+k*2,amount:s.prin,category:p.category},{...base,id:uid(),ts:Date.now()+k*2+1,amount:s.int,category:intCat(),note:p.title+' 利息',instInt:true}];
+  return [{...base,id:uid(),ts:Date.now()+k,amount:s.amt,category:p.category}];
+}
+function instPrev(a,f,n,m,r,out){
+  const g=k=>document.getElementById(k),el=g(out);if(!el)return;
+  const S=instSched(g(a)&&g(a).value,g(f)&&g(f).value,g(n)&&g(n).value,g(m)&&g(m).value,g(r)&&g(r).value);
+  if(!(+(g(a)&&g(a).value)>0)){el.textContent='';return}
+  const mx=Math.max(...S.map(x=>x.amt)),mn=Math.min(...S.map(x=>x.amt));
+  const mm=g(m)&&g(m).value==='prin'?'本金每期一樣，利息照剩下的本金算，越後面越少。':'本金加利息平均分，每期差不多一樣。';
+  el.textContent=S.length<2?'':mm+(mx===mn?`每期 ${money(mx)}`:`第 1 期 ${money(S[0].amt)}、第 2 期 ${money(S[1].amt)}…最後一期 ${money(S[S.length-1].amt)}`);
+}
 function createInstallment(p){
-  const per=Math.floor(p.total/p.n),rem=p.total-per*p.n;
-  const fper=Math.floor(p.fee/p.n),frem=p.fee-fper*p.n;
-  const s=pd(p.start);
-  for(let k=0;k<p.n;k++){
-    db.txs.push({id:uid(),ts:Date.now()+k,type:'out',amount:per+fper+(k===0?rem+frem:0),accountId:p.accountId,toAccountId:'',
-      category:p.category,projectId:p.projectId||'',date:ds(mkDate(s.getFullYear(),s.getMonth()+k,s.getDate())),
-      note:p.title,instId:p.id,instNo:k+1,instN:p.n});
-  }
+  const S=instSched(p.total,p.fee,p.n,p.method,p.remAt),s0=pd(p.start);
+  for(let k=0;k<p.n;k++)db.txs.push(...instTxs(p,k,S[k],ds(mkDate(s0.getFullYear(),s0.getMonth()+k,s0.getDate()))));
 }
 function planSync(id){
   const p=db.installments.find(x=>x.id===id);if(!p)return;
@@ -2753,10 +2778,10 @@ function openPlan(id){
   const ch=db.txs.filter(t=>t.instId===id).sort((a,b)=>a.instNo-b.instNo),td=today();
   const done=ch.filter(t=>t.date<=td),left=ch.filter(t=>t.date>td);
   openSheet(`<h2>${esc(p.title)}</h2>
-    <div class="total-box"><div class="sub">總額 ${money(p.total)}${p.fee?`＋手續費 ${money(p.fee)}`:''}・${esc(acctName(p.accountId))}${p.settled?`・${md(p.settled)} 提前清償`:''}</div>
+    <div class="total-box"><div class="sub">總額 ${money(p.total)}${p.fee?`＋手續費 ${money(p.fee)}`:''}・${esc(acctName(p.accountId))}・${p.method==='prin'?'本金平均':'本息平均'}${p.remAt==='last'?'・零頭在最後一期':''}${p.settled?`・${md(p.settled)} 提前清償`:''}</div>
       <div class="big num">${money(left.reduce((s,t)=>s+t.amount,0))}</div><div class="sub">尚未入帳（已入帳 ${done.length}/${ch.length} 期）</div>
       <div class="mini" style="margin:8px 20px 0"><i style="width:${ch.length?done.length/ch.length*100:0}%"></i></div></div>
-    <div class="brk">${ch.map(t=>`<div class="li" onclick="openTxR('${t.id}','plan:${id}')" style="cursor:pointer"><span class="nm">第 ${t.instNo}${t.instLast?`–${t.instLast}`:''} 期<small>${t.date}</small></span>
+    <div class="brk">${ch.map(t=>`<div class="li" onclick="openTxR('${t.id}','plan:${id}')" style="cursor:pointer"><span class="nm">第 ${t.instNo}${t.instLast?`–${t.instLast}`:''} 期${t.instInt?'・利息':''}<small>${t.date}</small></span>
       ${t.date>td?'<span class="tag pend">未入帳</span>':'<span class="tag ok">已入帳</span>'}<span class="num" style="min-width:76px;text-align:right">${money(t.amount)} ›</span></div>`).join('')}</div>
     <p class="hint">點任一期可以改金額或日期；改金額時會問你後面各期要不要重新計算。</p>
     <div class="acts"><button class="btn ghost" onclick="openPlanEdit('${id}')">修改分期</button>${left.length?`<button class="btn ghost" onclick="openPlanPayoff('${id}')">提前清償</button>`:''}</div>
@@ -2765,16 +2790,21 @@ function openPlan(id){
 function openPlanEdit(id){
   const p=db.installments.find(x=>x.id===id),ch=db.txs.filter(t=>t.instId===id),td=today(),posted=ch.filter(t=>t.date<=td);
   openSheet(`<h2>修改分期</h2>
-    <p class="hint">已入帳的 ${posted.length} 期（共 ${money(posted.reduce((s,t)=>s+t.amount,0))}）不會變動，還沒入帳的會照新的總額和期數重新拆。</p>
+    <p class="hint">已入帳的 ${new Set(posted.map(t=>t.instNo)).size} 期（共 ${money(posted.reduce((s,t)=>s+t.amount,0))}）不會變動，還沒入帳的會照新的總額和期數重新拆。</p>
     <div class="f"><label>名稱</label><input id="pe_t" value="${esc(p.title)}"></div>
     <div class="two"><div class="f"><label>分期總額</label><input id="pe_a" type="number" inputmode="decimal" value="${p.total}" oninput="rateFill('pe_a','pe_r','pe_n','pe_f')"></div>
       <div class="f"><label>年利率 %（選填）</label><input id="pe_r" type="number" inputmode="decimal" step="0.01" placeholder="例：12" value="${p.rate||''}" oninput="rateFill('pe_a','pe_r','pe_n','pe_f')"></div></div>
-    <div class="f"><label>手續費／利息總額</label><input id="pe_f" type="number" inputmode="decimal" value="${p.fee||0}"></div>
-    <div class="two"><div class="f"><label>總期數</label><input id="pe_n" type="number" inputmode="numeric" min="${Math.max(1,posted.length)}" value="${p.n}" oninput="rateFill('pe_a','pe_r','pe_n','pe_f')"></div>
+    <div class="f"><label>手續費／利息總額</label><input id="pe_f" type="number" inputmode="decimal" value="${p.fee||0}" oninput="instPrev('pe_a','pe_f','pe_n','pe_m','pe_rem','pe_pv')"></div>
+    <div class="two"><div class="f"><label>總期數</label><input id="pe_n" type="number" inputmode="numeric" min="${Math.max(1,new Set(posted.map(t=>t.instNo)).size)}" value="${p.n}" oninput="rateFill('pe_a','pe_r','pe_n','pe_f')"></div>
       <div class="f"><label>首期入帳日</label><input id="pe_s" type="date" value="${p.start}"></div></div>
+    <div class="two"><div class="f"><label>計算方式</label><select id="pe_m" onchange="rateFill('pe_a','pe_r','pe_n','pe_f')"><option value="flat" ${p.method!=='prin'?'selected':''}>本息平均</option><option value="prin" ${p.method==='prin'?'selected':''}>本金平均</option></select></div>
+      <div class="f"><label>零頭放在</label><select id="pe_rem" onchange="instPrev('pe_a','pe_f','pe_n','pe_m','pe_rem','pe_pv')"><option value="first" ${p.remAt!=='last'?'selected':''}>第一期</option><option value="last" ${p.remAt==='last'?'selected':''}>最後一期</option></select></div></div>
+    <label class="bk-ck" style="margin:0 2px 10px"><input type="checkbox" id="pe_sp" ${p.splitInt?'checked':''}> 利息另外記一筆（分類「利息」）</label>
+    <p class="hint" id="pe_pv" style="margin:0 2px 10px"></p>
     <div class="two"><div class="f"><label>帳戶</label><select id="pe_ac">${acctOpts(p.accountId)}</select></div>
       <div class="f"><label>分類</label><select id="pe_c">${db.categories.out.map(c=>`<option ${c===p.category?'selected':''}>${esc(c)}</option>`).join('')}</select></div></div>
     <div class="acts"><button class="btn ghost" onclick="openPlan('${id}')">取消</button><button class="btn" onclick="savePlanEdit('${id}')">儲存</button></div>`);
+  setTimeout(()=>instPrev('pe_a','pe_f','pe_n','pe_m','pe_rem','pe_pv'),30);
 }
 async function savePlanEdit(id){
   const g=k=>document.getElementById(k),p=db.installments.find(x=>x.id===id),td=today();
@@ -2782,17 +2812,19 @@ async function savePlanEdit(id){
   const ch=db.txs.filter(t=>t.instId===id),posted=ch.filter(t=>t.date<=td).sort((a,b)=>a.instNo-b.instNo),paid=posted.reduce((s,t)=>s+t.amount,0);
   if(!(total>0))return toast('請輸入分期總額');
   if(!(n>=1&&n<=60))return toast('期數請填 1 到 60');
-  if(n<posted.length)return toast(`已經入帳 ${posted.length} 期，總期數不能少於這個數字`);
-  const rest=Math.round((total+fee-paid)*100)/100,cnt=n-posted.length;
+  if(n<new Set(posted.map(t=>t.instNo)).size)return toast(`已經入帳 ${new Set(posted.map(t=>t.instNo)).size} 期，總期數不能少於這個數字`);
+  const rest=Math.round((total+fee-paid)*100)/100,cnt=n-new Set(posted.map(t=>t.instNo)).size;
   if(rest<-0.01)return toast('新的總額比已入帳的金額還少，請檢查');
   if(cnt===0&&rest>0.01)return toast(`還有 ${money(rest)} 沒分到，請把期數加大`);
-  Object.assign(p,{title:g('pe_t').value.trim()||p.title,total:Math.round(total),fee:Math.round(fee),rate:parseFloat(g('pe_r').value)||0,n,start,accountId:g('pe_ac').value,category:g('pe_c').value});
+  Object.assign(p,{title:g('pe_t').value.trim()||p.title,total:Math.round(total),fee:Math.round(fee),rate:parseFloat(g('pe_r').value)||0,n,start,accountId:g('pe_ac').value,category:g('pe_c').value,
+    method:g('pe_m').value==='prin'?'prin':'flat',remAt:g('pe_rem').value==='last'?'last':'first',splitInt:g('pe_sp').checked});
   db.txs=db.txs.filter(t=>!(t.instId===id&&t.date>td));
-  posted.forEach(t=>{t.note=p.title;t.category=p.category;t.accountId=p.accountId;t.instN=n});
-  const s0=pd(start),per=cnt?Math.floor(rest/cnt):0,rem=Math.round((rest-per*cnt)*100)/100;
-  for(let k=posted.length;k<n;k++){
+  posted.forEach(t=>{t.note=p.title+(t.instInt?' 利息':'');if(!t.instInt)t.category=p.category;t.accountId=p.accountId;t.instN=n});
+  const s0=pd(start),pn=new Set(posted.map(t=>t.instNo)).size?Math.max(...posted.map(t=>t.instNo)):0,S=instSched(total,fee,n,p.method,p.remAt),U=S.slice(pn);
+  if(U.length){const diff=Math.round((rest-U.reduce((a,x)=>a+x.amt,0))*100)/100,at=p.remAt==='last'?U.length-1:0;U[at]={...U[at],prin:Math.round((U[at].prin+diff)*100)/100,amt:Math.round((U[at].amt+diff)*100)/100}}
+  for(let k=pn;k<n;k++){
     let d=ds(mkDate(s0.getFullYear(),s0.getMonth()+k,s0.getDate()));if(d<=td)d=addDays(td,1);
-    db.txs.push({id:uid(),ts:Date.now()+k,type:'out',amount:per+(k===posted.length?rem:0),accountId:p.accountId,toAccountId:'',category:p.category,projectId:p.projectId||'',date:d,note:p.title,instId:id,instNo:k+1,instN:n});
+    db.txs.push(...instTxs(p,k,U[k-pn],d));
   }
   delete p.settled;save();render();openPlan(id);toast('已更新分期');
 }
